@@ -29,8 +29,9 @@ The app has its own Install button. To send people straight to it, add `#install
 - The speech engine is one download of 137 MB. Phones that cannot run it fall back to a light engine, which is much less accurate; you can also choose under Saved.
 - English only. Names and technical terms are the most common mistakes; tap a line to fix it.
 - Voices are clearest when people take turns. People talking over each other, very short replies and similar voices cause mix-ups. Tap a name to rename it, join two voices, or delete a voice with everything it said, or set the exact number of people under Saved.
-- Voices you name are remembered and recognised in later transcripts. In tests with 75 people, each learned from about 15 seconds of speech, 74 to 82% of their sentences got the right name (the rest showed up as an unnamed voice), and fewer than 1 in 100 sentences from strangers got a name by mistake; tap the name and choose "This isn't ..." to undo that. Saved > Remembered voices lists everyone, and Forget erases what someone sounds like. Labels such as "Unknown" are not remembered.
+- Voices you name are remembered and recognized in later transcripts. In tests with 75 people, each learned from about 15 seconds of speech, 74 to 82% of their sentences got the right name (the rest showed up as an unnamed voice), and fewer than 1 in 100 sentences from strangers got a name by mistake; tap the name and choose "This isn't ..." to undo that. Saved > Remembered voices lists everyone, and Forget erases what someone sounds like. Labels such as "Unknown" are not remembered.
 - At most five unnamed voices are kept (more if you set a higher number of people). When another turns up, the one silent longest is dropped from the list; its words stay as "Unnamed voice". Naming a voice frees its number.
+- Tap a voice to name it and pick its color. A named person keeps that color in every transcript. Saved has separate sizes for the transcript and for buttons and menus.
 - Get consent before recording. Many places require it from everyone.
 
 ## How it works

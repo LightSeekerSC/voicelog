@@ -47,7 +47,7 @@
   </section>
   <section id="empty" hidden>
     <h2>Ready to listen</h2>
-    <p>Put the phone where it can hear everyone, then tap Start. Each new voice gets its own colour, and you can tap a voice at the top to give it a name.</p>
+    <p>Put the phone where it can hear everyone, then tap Start. Each new voice gets its own color, and you can tap a voice at the top to give it a name.</p>
   </section>
   <div id="log" role="log" aria-label="Transcript"></div>
   <p id="preview" hidden></p>
@@ -68,10 +68,11 @@
   <button id="person-not" type="button" class="wide"></button>
   <label for="person-name">Name</label>
   <input id="person-name" autocomplete="off" autocapitalize="words" maxlength="40">
+  <div id="person-colour" role="group" aria-label="Color"><p>Color</p><div></div></div>
   <div id="person-merge"><p>Same person as</p><div class="chips"></div></div>
   <button id="person-delete" type="button" class="danger"></button>
-  <p id="person-hint" class="fine">Voices you name are recognised in later transcripts too.</p>
-  <div class="row"><button id="person-cancel" type="button" class="plain">Cancel</button><button value="save" class="main">Save name</button></div>
+  <p id="person-hint" class="fine">Voices you name are recognized in later transcripts too.</p>
+  <div class="row"><button id="person-cancel" type="button" class="plain">Cancel</button><button value="save" class="main">Save</button></div>
 </form></dialog>
 
 <dialog id="rename"><form method="dialog">
@@ -93,6 +94,9 @@
   <h2>Saved transcripts</h2>
   <ul id="sessions"></ul>
   <div id="known"><h3>Remembered voices</h3><ul></ul></div>
+  <div id="text-size" class="size" role="group" aria-label="Transcript text size"><p>Transcript text size</p><div><button type="button" class="wide" aria-label="Smaller transcript text">A−</button><output></output><button type="button" class="wide" aria-label="Larger transcript text">A+</button></div></div>
+  <p id="size-sample" data-c="0">I’ll bring the projector.</p>
+  <div id="button-size" class="size" role="group" aria-label="Button and menu text size"><p>Button and menu text size</p><div><button type="button" class="wide" aria-label="Smaller buttons and menus">A−</button><output></output><button type="button" class="wide" aria-label="Larger buttons and menus">A+</button></div></div>
   <label for="max">People talking</label>
   <select id="max"><option value="0">Work it out automatically</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
   <label for="engine">Speech engine</label>

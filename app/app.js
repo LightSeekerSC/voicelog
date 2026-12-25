@@ -3,7 +3,7 @@ import { Mic } from './mic.js';
 import { sentences, continues } from './engine/text.js';
 import { Speakers, OWN, PERSON, isPerson } from './engine/speakers.js';
 
-const APP = 11;              // version shown to people; must match VERSION in sw.js
+const APP = 12;              // version shown to people; must match VERSION in sw.js
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -63,7 +63,7 @@ const handlers = {
     keepVoices(voices); session.updated = Date.now(); session.seconds = elapsed();
     for (const l of fresh) { l.session = session.id; if (people.has(l.speaker)) session.names[l.speaker] = people.get(l.speaker).name; }
     const before = lines.length; lines.push(...fresh); known = null;
-    if (fresh.length && recycle()) draw(); else for (let i = before; i < lines.length; i++) append(lines[i]);
+    if (fresh.length && [recycle(), makeWay()].includes(true)) draw(); else for (let i = before; i < lines.length; i++) append(lines[i]);
     if (sticky && listening && onScreen > LIVE * 1.6) { limit = LIVE; draw(); }
     if (fresh.length) { session.first ||= fresh[0].text.slice(0, 90); saveLines(fresh); showPeople(); }
     saveSession(); follow();
@@ -261,16 +261,34 @@ function numberOf(id) {
   }
   return n[id];
 }
-/** Colours go by order of appearance. The last one, grey, is for voices that are not in the conversation (any more). */
+/** The colour the user picked: for a person in every transcript, for any other voice only in this one. */
+const picked = (id) => (isRetired(id) ? undefined : people.get(id)?.colour ?? session?.chosen?.[id]);
+/** Otherwise colours go by order of appearance. The last one, grey, is for voices that are not in the conversation (any more). */
 function colour(id) {
+  if (picked(id) !== undefined) return picked(id);
   if (!session || isRetired(id) || !voiceList().includes(id)) return 7;
   const c = session.colours ??= {};
   if (c[id] === undefined) {
-    const used = new Set(voiceList().filter((v) => v !== id && !isRetired(v)).map((v) => c[v]));
+    const used = new Set(voiceList().filter((v) => v !== id && !isRetired(v)).map((v) => picked(v) ?? c[v]));
     let k = 0; while (used.has(k) && k < 6) k++;
     c[id] = used.has(k) ? voiceList().indexOf(id) % 7 : k;
   }
   return c[id];
+}
+/** A voice whose colour was automatic gives it up when the user has picked it for someone else here. */
+function makeWay() {
+  const ids = voiceList().filter((v) => !isRetired(v)), taken = new Set(ids.map(picked)), c = session?.colours ?? {};
+  let changed = false;
+  for (const id of ids) if (picked(id) === undefined && taken.has(c[id])) {
+    const used = new Set([...taken, ...ids.map((v) => c[v])]), free = [0, 1, 2, 3, 4, 5, 6].find((k) => !used.has(k) || (!taken.has(k) && !ids.some((v) => picked(v) === undefined && c[v] === k)));
+    if (free !== undefined) { c[id] = free; changed = true; }
+  }
+  return changed;
+}
+function setColour(id, k) {
+  const p = people.get(id);
+  if (p) { p.colour = k; savePerson(p); } else (session.chosen ??= {})[id] = k;
+  saveSession(); draw();
 }
 /** An id for a voice the user points out before the engine does. */
 const newVoice = () => Math.max(OWN, ...[...voiceList(), ...gone.keys(), ...gone.values()].filter((v) => v > OWN && !isPerson(v))) + 1;
@@ -299,6 +317,7 @@ function relabel(merged, moved = []) {
     const { names, numbers = {}, colours = {} } = session;
     if (people.has(into)) names[into] = people.get(into).name; else if (names[from]) names[into] ||= names[from];
     if (colours[from] !== undefined) colours[into] ??= colours[from];
+    if (session.chosen?.[from] !== undefined) { if (!people.has(into)) session.chosen[into] ??= session.chosen[from]; delete session.chosen[from]; }
     delete names[from]; delete numbers[from]; delete colours[from];
     if (names[into]) delete numbers[into];
   }
@@ -313,6 +332,8 @@ function relabel(merged, moved = []) {
 /** Two voices are one person. */
 function join(from, into) {
   const profiles = [...(session.parked ?? []).filter(([id]) => id === from), ...[from, into].filter(profile).map((id) => [id, profile(id)])];
+  const p = people.get(into), k = picked(from);
+  if (p && !people.has(from) && p.colour === undefined && k !== undefined) { p.colour = k; savePerson(p); }
   gone.delete(into); gone.set(from, into);
   session.retired = session.retired?.filter((id) => id !== from && id !== into); session.parked = session.parked?.filter(([id]) => id !== from);
   teach('join', { from, into, profiles }, (s) => s.join(from, into, profiles));
@@ -349,7 +370,7 @@ function notThem(id) {
 function deleteVoice(id) {
   const mine = lines.filter((l) => !l.gap && l.speaker === id).map((l) => l.id), from = session.id;
   gone.set(id, null);
-  for (const k of ['names', 'numbers', 'colours']) delete session[k]?.[id];
+  for (const k of ['names', 'numbers', 'colours', 'chosen']) delete session[k]?.[id];
   lines = lines.filter((l) => l.gap || l.speaker !== id);
   session.first = lines.find((l) => !l.gap)?.text.slice(0, 90) ?? '';
   teach('forget', { id }, (s) => s.forget(id));
@@ -366,7 +387,7 @@ function recycle() {
     // Its voiceprint is set aside for a while, in case someone names it after all.
     session.parked = [...(session.parked ?? []), ...(session.voices?.voices ?? []).filter(([v]) => v === id)].slice(-20);
     session.retired = [...(session.retired ?? []), id];
-    delete session.numbers?.[id]; delete session.colours?.[id];
+    delete session.numbers?.[id]; delete session.colours?.[id]; delete session.chosen?.[id];
     teach('forget', { id }, (s) => s.forget(id));
   }
   return true;
@@ -431,7 +452,7 @@ function append(l) {
   lastTurn.until = l.until;
 }
 function draw() {
-  $('log').replaceChildren(); lastTurn = null; known = null; onScreen = 0;
+  $('log').replaceChildren(); lastTurn = null; known = null; onScreen = 0; makeWay();
   const hidden = Math.max(0, lines.length - limit);
   if (hidden) $('log').append(el('button', { type: 'button', className: 'earlier', textContent: `Show ${hidden} earlier lines`, onclick() { const from = box.scrollHeight - box.scrollTop; limit = Infinity; sticky = false; draw(); box.scrollTop = box.scrollHeight - from; } }));
   for (const l of hidden ? lines.slice(hidden) : lines) append(l);
@@ -440,7 +461,7 @@ function draw() {
   showPeople(); if (engineReady) status(); follow();
 }
 function showPeople() {
-  const ids = voiceList().filter((id) => !isRetired(id)), key = ids.map((id) => `${id}:${nameOf(id)}:${isNamed(id)}`).join('|');
+  const ids = voiceList().filter((id) => !isRetired(id)), key = ids.map((id) => `${id}:${nameOf(id)}:${isNamed(id)}:${colour(id)}`).join('|');
   $('open-share').hidden = !lines.length;
   if (key === $('people').dataset.key) return;
   $('people').dataset.key = key;
@@ -458,14 +479,19 @@ $('to-live').onclick = () => follow(true);
 // ---------- fixing names and lines ----------
 /** Everyone a voice or line could belong to: the voices here, then people from other transcripts. */
 const candidates = () => { const here = voiceList().filter((v) => !isRetired(v)); return [...here, ...[...people.values()].filter((p) => !here.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name)).map((p) => p.id)]; };
+const COLOURS = ['Blue', 'Orange', 'Green', 'Pink', 'Yellow', 'Teal', 'Purple']; // as in styles.css
 function editPerson(id) {
   const d = $('person'), others = candidates().filter((v) => v !== id), was = isNamed(id) ? nameOf(id) : '', familiar = atStart.has(id) && people.has(id);
   $('person-name').value = was; $('person-name').placeholder = nameOf(id);
   const said = lines.filter((l) => l.speaker === id).sort((a, b) => b.text.length - a.text.length)[0]?.text ?? '';
-  $('person-said').textContent = `${familiar ? 'Recognised from an earlier transcript. ' : ''}They said: “${said.length > 110 ? `${said.slice(0, 110)}…` : said}”`;
+  $('person-said').textContent = `${familiar ? 'Recognized from an earlier transcript. ' : ''}They said: “${said.length > 110 ? `${said.slice(0, 110)}…` : said}”`;
   $('person-not').hidden = !familiar; $('person-not').textContent = `This isn’t ${was}`;
   $('person-not').onclick = () => { d.close('cancel'); notThem(id); saveSession(); };
   $('person-hint').hidden = people.has(id);
+  const first = colour(id); let k = first;
+  const swatches = COLOURS.map((name, i) => { const b = el('button', { type: 'button', ariaLabel: name, onclick: () => { k = i; paint(); } }); b.dataset.c = i; return b; });
+  const paint = () => swatches.forEach((b, i) => b.setAttribute('aria-pressed', i === k));
+  paint(); $('person-colour').lastElementChild.replaceChildren(...swatches); $('person-colour').hidden = isRetired(id);
   $('person-merge').hidden = !others.length;
   $('person-merge').lastElementChild.replaceChildren(...others.map((o) => chip(o, () => {
     d.close('cancel');
@@ -478,7 +504,7 @@ function editPerson(id) {
     d.close('cancel'); deleteVoice(id);
   };
   $('person-cancel').onclick = () => d.close('cancel');
-  d.onclose = () => { if (d.returnValue === 'save') rename(id, $('person-name').value.trim()); };
+  d.onclose = () => { if (d.returnValue === 'save') rename(id, $('person-name').value.trim()).then(() => { if (k !== first) setColour(now(id), k); }); };
   d.returnValue = 'cancel'; d.showModal();
 }
 function editLine(l) {
@@ -540,6 +566,27 @@ async function drawHistory() {
 }
 $('open-history').onclick = async () => { offerUpdate(); await drawHistory(); $('history').showModal(); };
 $('close-history').onclick = () => $('history').close();
+/** A row with A− and A+ that sets one size, in per cent, and remembers it. */
+function sizeControl(id, key, property, steps) {
+  const row = $(id), [smaller, larger] = row.querySelectorAll('button');
+  let size = steps.includes(+localStorage[key]) ? +localStorage[key] : 100;
+  const show = () => {
+    document.documentElement.style.setProperty(property, size / 100);
+    row.querySelector('output').textContent = `${size}%`;
+    smaller.disabled = size === steps[0]; larger.disabled = size === steps.at(-1);
+  };
+  const change = (by) => () => {
+    // Keep the line being read, and the button being tapped, where they are.
+    const top = box.getBoundingClientRect().top, line = sticky ? null : [...$('log').querySelectorAll('.words > *')].find((x) => x.getBoundingClientRect().bottom > top);
+    const lineAt = line?.getBoundingClientRect().top, buttonAt = smaller.getBoundingClientRect().top;
+    size = steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(size) + by))]; localStorage[key] = size; show();
+    if (line) box.scrollTop += line.getBoundingClientRect().top - lineAt; else follow();
+    $('history').scrollTop += smaller.getBoundingClientRect().top - buttonAt;
+  };
+  smaller.onclick = change(-1); larger.onclick = change(1); show();
+}
+sizeControl('text-size', 'textSize', '--size', [80, 90, 100, 115, 130, 150, 175, 200]);
+sizeControl('button-size', 'buttonSize', '--ui', [90, 100, 115, 130, 150]);
 $('max').value = localStorage.max ?? '0';
 $('max').onchange = () => { localStorage.max = $('max').value; send('max', { value: +$('max').value }); };
 
