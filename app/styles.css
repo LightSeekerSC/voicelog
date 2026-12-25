@@ -13,9 +13,9 @@ h1,h2,h3,p{margin:0}h3{font-size:1em}h2{font-size:calc(26px*var(--ui));line-heig
 .main+.main{background:none;color:var(--ink);border:1px solid var(--line)}
 .plain{padding-inline:10px}.danger{color:#b3201c;margin-right:auto}
 .fine{font-size:calc(14px*var(--ui));color:var(--soft)}
-header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:var(--navy);color:var(--on-navy);padding:env(safe-area-inset-top) max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left))}
-header h1{font-size:calc(18px*var(--ui));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-header button:first-child{justify-self:start}header button:last-child{justify-self:end;grid-column:3}
+header{display:grid;grid-template-columns:auto 1fr auto;align-items:center;background:var(--navy);color:var(--on-navy);padding:env(safe-area-inset-top) max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left))}
+header h1{text-align:center;font-size:calc(18px*var(--ui));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tools{display:flex}#open-settings{display:grid;place-items:center;min-width:44px}#open-settings svg{width:calc(24px*var(--ui));fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
 #people{color:var(--on-navy);display:flex;gap:8px;overflow-x:auto;padding:8px 16px;background:var(--navy);flex:none}
 #people button{flex:none;background:var(--tint);color:var(--deep);font-weight:700;padding:4px 14px;border-radius:22px}
 #install-strip,#update-strip{flex:none;border-radius:0;background:#2f6bff;color:#fff;font-weight:700}
@@ -88,7 +88,7 @@ dialog:has(.row){padding-bottom:0}.row button{white-space:nowrap}.wide{border:1p
 #size-sample{background:var(--tint);border-radius:10px;padding:10px 14px;font-size:calc(19px*var(--size));line-height:1.4}
 #line-text{max-height:32vh;font-size:max(16px,calc(19px*var(--size)));line-height:1.4}
 #about button{flex:none;white-space:nowrap}
-#about{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:8px}
+#about{display:flex;align-items:center;justify-content:space-between;gap:12px;border-block:1px solid var(--line);padding-block:4px}
 #credits summary{cursor:pointer;padding:8px 0}
 #credits ul{margin:4px 0 8px;padding-left:18px;display:grid;gap:6px}
 #credits a{color:inherit}

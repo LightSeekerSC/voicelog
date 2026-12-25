@@ -20,7 +20,7 @@
 <header>
   <button id="open-history" class="plain">Saved</button>
   <h1 id="title">Voicelog</h1>
-  <button id="open-share" class="plain" hidden>Share</button>
+  <div id="tools"><button id="open-share" class="plain" hidden>Share</button><button id="open-settings" class="plain" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.9 5.1L10.1 2.4L13.9 2.4L14.1 5.1L15.4 5.6L17.5 3.9L20.1 6.5L18.4 8.6L18.9 9.9L21.6 10.1L21.6 13.9L18.9 14.1L18.4 15.4L20.1 17.5L17.5 20.1L15.4 18.4L14.1 18.9L13.9 21.6L10.1 21.6L9.9 18.9L8.6 18.4L6.5 20.1L3.9 17.5L5.6 15.4L5.1 14.1L2.4 13.9L2.4 10.1L5.1 9.9L5.6 8.6L3.9 6.5L6.5 3.9L8.6 5.6Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
 </header>
 <nav id="people" aria-label="People in this transcript" hidden></nav>
 <button id="update-strip" hidden>Update ready. Tap to install</button>
@@ -95,6 +95,12 @@
   <h2>Saved transcripts</h2>
   <ul id="sessions"></ul>
   <div id="known"><h3>Remembered voices</h3><ul></ul></div>
+  <div class="row"><button id="close-history" class="main">Done</button></div>
+</div></dialog>
+
+<dialog id="settings"><div class="sheet">
+  <h2>Settings</h2>
+  <div id="about"><span id="version" role="status"></span><button id="update" type="button" class="plain">Check for updates</button></div>
   <div id="text-size" class="size" role="group" aria-label="Transcript text size"><p>Transcript text size</p><div><button type="button" class="wide" aria-label="Smaller transcript text">A−</button><output></output><button type="button" class="wide" aria-label="Larger transcript text">A+</button></div></div>
   <p id="size-sample" data-c="0">I’ll bring the projector.</p>
   <div id="button-size" class="size" role="group" aria-label="Button and menu text size"><p>Button and menu text size</p><div><button type="button" class="wide" aria-label="Smaller buttons and menus">A−</button><output></output><button type="button" class="wide" aria-label="Larger buttons and menus">A+</button></div></div>
@@ -109,13 +115,12 @@
   <label for="auto-dim">Dim the screen when nobody touches it</label>
   <select id="auto-dim"><option value="0">Never</option><option value="1">After 1 minute</option><option value="5">After 5 minutes</option></select>
   <p class="fine">Waiting for the pause and dimming both save battery. The finished transcript is the same.</p>
-  <div id="about"><span id="version" role="status"></span><button id="update" type="button" class="plain">Check for updates</button></div>
   <details id="credits" class="fine"><summary>Credits and licenses</summary>
     <ul><li>High-accuracy speech engine: <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m" target="_blank" rel="noopener">Parakeet TDT-CTC 110M</a> by NVIDIA NeMo and Suno.ai, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted and compressed</li><li>Telling voices apart: <a href="https://github.com/wenet-e2e/wespeaker" target="_blank" rel="noopener">WeSpeaker ResNet34-LM</a>, trained on VoxCeleb, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted and compressed</li><li>Light speech engine: <a href="https://github.com/moonshine-ai/moonshine" target="_blank" rel="noopener">Moonshine Tiny</a> by Useful Sensors, MIT</li><li>Speaker changes: <a href="https://huggingface.co/pyannote/segmentation-3.0" target="_blank" rel="noopener">pyannote segmentation 3.0</a> by CNRS, MIT</li><li>Finding speech: <a href="https://github.com/snakers4/silero-vad" target="_blank" rel="noopener">Silero VAD</a> by the Silero Team, MIT</li><li>Running the models: <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime</a> by Microsoft, MIT</li><li>Model conversion: <a href="https://github.com/k2-fsa/sherpa-onnx" target="_blank" rel="noopener">sherpa-onnx</a></li><li>Typeface: <a href="https://github.com/googlefonts/atkinson-hyperlegible-next" target="_blank" rel="noopener">Atkinson Hyperlegible Next</a>, SIL Open Font License</li></ul>
     <button id="show-licenses" type="button" class="plain">Show full license texts</button>
     <pre id="licenses" hidden></pre>
   </details>
-  <div class="row"><button id="close-history" class="main">Done</button></div>
+  <div class="row"><button id="close-settings" class="main">Done</button></div>
 </div></dialog>
 
 <dialog id="install-help"><div class="sheet">
@@ -156,7 +161,7 @@
     ? 'The speech engine needs ' + apple + ' 16.4 or newer' + (found ? ', and this one has ' + (touchMac ? 'about ' : '') + found[1] + '.' + found[2] : '') + '. To update, open Settings, then General, then Software Update.'
     : 'The speech engine needs a current version of Chrome, Edge, Firefox or Safari. Update your browser, then open this page again.';
   byId('unsupported').hidden = false;
-  byId('open-history').style.visibility = 'hidden'; // keeps the title centred
+  byId('open-settings').hidden = true; byId('open-history').style.visibility = 'hidden'; // keeps the title centred
 })();
 </script>
 </body>

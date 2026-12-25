@@ -3,7 +3,7 @@ import { Mic } from './mic.js';
 import { sentences, continues } from './engine/text.js';
 import { Speakers, OWN, PERSON, isPerson } from './engine/speakers.js';
 
-const APP = 14;              // version shown to people; must match VERSION in sw.js
+const APP = 15;              // version shown to people; must match VERSION in sw.js
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -623,8 +623,10 @@ async function drawHistory() {
   }))));
   if (!list.length) $('sessions').append(el('li', { textContent: 'Nothing saved yet.' }));
 }
-$('open-history').onclick = async () => { offerUpdate(); await drawHistory(); $('history').showModal(); };
+$('open-history').onclick = async () => { await drawHistory(); $('history').showModal(); };
 $('close-history').onclick = () => $('history').close();
+$('open-settings').onclick = () => { offerUpdate(); $('settings').showModal(); };
+$('close-settings').onclick = () => $('settings').close();
 /** A row with A− and A+ that sets one size, in per cent, and remembers it. */
 function sizeControl(id, key, property, steps) {
   const row = $(id), [smaller, larger] = row.querySelectorAll('button');
@@ -640,7 +642,7 @@ function sizeControl(id, key, property, steps) {
     const lineAt = line?.getBoundingClientRect().top, buttonAt = smaller.getBoundingClientRect().top;
     size = steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(size) + by))]; localStorage[key] = size; show();
     if (line) box.scrollTop += line.getBoundingClientRect().top - lineAt; else follow();
-    $('history').scrollTop += smaller.getBoundingClientRect().top - buttonAt;
+    $('settings').scrollTop += smaller.getBoundingClientRect().top - buttonAt;
   };
   smaller.onclick = change(-1); larger.onclick = change(1); show();
 }
@@ -653,7 +655,7 @@ $('auto-dim').onchange = () => { localStorage.dim = $('auto-dim').value; };
 $('max').value = localStorage.max ?? '0';
 $('max').onchange = () => { localStorage.max = $('max').value; send('max', { value: +$('max').value }); };
 
-$('engine').onchange = async () => { localStorage.engine = $('engine').value; localStorage.removeItem('loading'); $('history').close(); if (listening) await stop(); if (finishing) await finishing; await saving; location.reload(); };
+$('engine').onchange = async () => { localStorage.engine = $('engine').value; localStorage.removeItem('loading'); $('settings').close(); if (listening) await stop(); if (finishing) await finishing; await saving; location.reload(); };
 
 $('show-licenses').onclick = async () => {
   try { $('licenses').textContent = await (await fetch('licenses.txt')).text(); $('licenses').hidden = false; $('show-licenses').hidden = true; }
@@ -709,7 +711,7 @@ function watchForUpdates(r) {
 }
 async function installUpdate() {
   if (updating) return;
-  updating = true; $('update-strip').textContent = 'Updating…'; $('history').close();
+  updating = true; $('update-strip').textContent = 'Updating…'; $('settings').close();
   if (listening) await stop();
   if (finishing) await finishing;
   await saving;

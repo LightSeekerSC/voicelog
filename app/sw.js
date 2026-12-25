@@ -1,12 +1,17 @@
 // Makes the app work offline, and adds the two headers that let the speech engine use several CPU cores.
-const VERSION = 'voicelog-app-14'; // the number must match APP in app.js; bump both on every change
+const VERSION = 'voicelog-app-15'; // the number must match APP in app.js; bump both on every change
 const SHELL = ['./', 'styles.css', 'app.js', 'mic.js', 'store.js', 'worker.js', 'mic-worklet.js', 'manifest.webmanifest', 'licenses.txt',
   'engine/fbank.js', 'engine/models.js', 'engine/parakeet.js', 'engine/pipeline.js', 'engine/resample.js', 'engine/speakers.js', 'engine/text.js',
   'vendor/ort.wasm.min.mjs', 'vendor/ort-wasm-simd-threaded.mjs', 'vendor/ort-wasm-simd-threaded.wasm',
   'fonts/atkinson.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
-self.addEventListener('install', (e) => e.waitUntil(
-  caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))));
+self.addEventListener('install', (e) => e.waitUntil((async () => {
+  // Copies before version 11 have no update button and could stay on an old version for days. They get this one the next time
+  // they load, without having to be closed completely first.
+  const active = Math.min(...(await caches.keys()).map((k) => +(/^voicelog-app-(\d+)$/.exec(k)?.[1] ?? Infinity)));
+  await (await caches.open(VERSION)).addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })));
+  if (active < 11) await self.skipWaiting();
+})()));
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('voicelog-app-') && k !== VERSION) await caches.delete(k);
   await self.clients.claim();
