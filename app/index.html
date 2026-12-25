@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voicelog</title>
+<meta name="claude:search" content="A live transcription app that listens through the microphone and shows who is speaking, giving each voice its own colour. People start and stop listening, name the voices, fix lines, and copy or save transcripts. Speech recognition runs in the browser. Also called a speech-to-text recorder, meeting transcriber or speaker diarization tool.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Live transcription that knows who is speaking. Free, and everything stays on your phone.">
+<meta name="theme-color" content="#17233d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voicelog">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <button id="open-history" class="plain">Saved</button>
+  <h1 id="title">Voicelog</h1>
+  <button id="open-share" class="plain" hidden>Share</button>
+</header>
+<nav id="people" aria-label="People in this transcript" hidden></nav>
+<button id="install-strip" hidden>Install Voicelog on this phone</button>
+<p id="notice" role="status" hidden></p>
+
+<main id="scroll">
+  <section id="welcome" hidden>
+    <div class="talk" aria-hidden="true"><p>Who’s bringing the projector?</p><p>I am. Ana has the cables.</p><p>They’re already in the car.</p></div>
+    <h2>Write down every conversation, and who said what</h2>
+    <p id="welcome-text"></p>
+    <div id="bar" hidden><i></i></div>
+    <p id="bar-text" role="status" hidden></p>
+    <button id="install" class="main" hidden>Install on this phone</button>
+    <button id="download" class="main">Download speech engine</button>
+    <button id="later" class="plain" hidden>Not now, use the current one</button>
+    <p class="fine">English only. Ask before you record: in many places everyone has to agree.</p>
+  </section>
+  <section id="empty" hidden>
+    <h2>Ready to listen</h2>
+    <p>Put the phone where it can hear everyone, then tap Start. Each new voice gets its own colour, and you can tap a voice at the top to give it a name.</p>
+  </section>
+  <div id="log" role="log" aria-label="Transcript"></div>
+  <p id="preview" hidden></p>
+</main>
+<button id="to-live" hidden>Back to live</button>
+
+<footer id="controls" hidden>
+  <div class="side"><b id="time">0:00</b><span id="state">Not listening</span></div>
+  <button id="record" aria-pressed="false"><i></i><span>Start</span></button>
+  <div class="side end"><button id="dim" class="plain" hidden>Dim screen</button><button id="fresh" class="plain" hidden>New</button></div>
+</footer>
+
+<div id="dark" hidden><p><b id="dark-time"></b><br><span id="dark-state">Listening</span><br>Tap to wake the screen</p></div>
+
+<dialog id="person"><form method="dialog">
+  <h2>Who is this?</h2>
+  <p id="person-said" class="fine"></p>
+  <label for="person-name">Name</label>
+  <input id="person-name" autocomplete="off" autocapitalize="words" maxlength="40">
+  <div id="person-merge"><p>Same person as</p><div class="chips"></div></div>
+  <div class="row"><button value="cancel" class="plain">Cancel</button><button value="save" class="main">Save name</button></div>
+</form></dialog>
+
+<dialog id="line"><form method="dialog">
+  <h2>Fix this line</h2>
+  <label for="line-text">Words</label>
+  <textarea id="line-text" rows="4"></textarea>
+  <p>Said by</p><div class="chips" id="line-people"></div>
+  <div class="row"><button value="delete" class="plain danger">Delete line</button><button value="cancel" class="plain">Cancel</button><button value="save" class="main">Save</button></div>
+</form></dialog>
+
+<dialog id="history"><div class="sheet">
+  <h2>Saved transcripts</h2>
+  <ul id="sessions"></ul>
+  <label for="max">People talking</label>
+  <select id="max"><option value="0">Work it out automatically</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select>
+  <label for="engine">Speech engine</label>
+  <select id="engine"><option value="best">High accuracy</option><option value="light">Light, for older phones</option></select>
+  <p class="fine">Setting the exact number makes voices easier to tell apart. Transcripts are kept only on this device; sound is never saved.</p>
+  <details id="credits" class="fine"><summary>Credits and licenses</summary>
+    <ul><li>High-accuracy speech engine: <a href="https://huggingface.co/nvidia/parakeet-tdt_ctc-110m" target="_blank" rel="noopener">Parakeet TDT-CTC 110M</a> by NVIDIA NeMo and Suno.ai, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted and compressed</li><li>Telling voices apart: <a href="https://github.com/wenet-e2e/wespeaker" target="_blank" rel="noopener">WeSpeaker ResNet34-LM</a>, trained on VoxCeleb, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, converted and compressed</li><li>Light speech engine: <a href="https://github.com/moonshine-ai/moonshine" target="_blank" rel="noopener">Moonshine Tiny</a> by Useful Sensors, MIT</li><li>Speaker changes: <a href="https://huggingface.co/pyannote/segmentation-3.0" target="_blank" rel="noopener">pyannote segmentation 3.0</a> by CNRS, MIT</li><li>Finding speech: <a href="https://github.com/snakers4/silero-vad" target="_blank" rel="noopener">Silero VAD</a> by the Silero Team, MIT</li><li>Running the models: <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime</a> by Microsoft, MIT</li><li>Model conversion: <a href="https://github.com/k2-fsa/sherpa-onnx" target="_blank" rel="noopener">sherpa-onnx</a></li><li>Typeface: <a href="https://github.com/googlefonts/atkinson-hyperlegible-next" target="_blank" rel="noopener">Atkinson Hyperlegible Next</a>, SIL Open Font License</li></ul>
+    <button id="show-licenses" type="button" class="plain">Show full license texts</button>
+    <pre id="licenses" hidden></pre>
+  </details>
+  <div class="row"><button id="close-history" class="main">Done</button></div>
+</div></dialog>
+
+<dialog id="install-help"><div class="sheet">
+  <h2 id="install-title">Install Voicelog</h2>
+  <ol id="install-steps"></ol>
+  <p class="fine">You get an icon that opens full screen and works offline. Sound and transcripts stay on this device.</p>
+  <button id="install-now" class="main" hidden>Install now</button>
+  <button id="install-link" class="wide">Copy install link</button>
+  <button id="install-close" class="plain">Close</button>
+</div></dialog>
+
+<dialog id="share"><div class="sheet">
+  <h2>Share transcript</h2>
+  <button id="share-send" class="main">Send or save file</button>
+  <button id="share-copy" class="wide">Copy text</button>
+  <button id="share-close" class="plain">Cancel</button>
+</div></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

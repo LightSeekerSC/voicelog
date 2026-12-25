@@ -1,0 +1,49 @@
+# Voicelog
+
+Live transcription for iPhone and Android that shows who is speaking. It is a web app you add to your home screen. Speech recognition runs on the phone, so there are no fees, no accounts and no uploads, and it works offline after the first download.
+
+## Put it online
+
+Phones only allow the microphone on `https://` pages, so the `app` folder needs a web host.
+
+**Netlify or Cloudflare Pages (free):** upload the `app` folder, from a computer.
+
+**GitHub Pages (free, public repository):** push this folder to the `main` branch, then choose Settings > Pages > Source: GitHub Actions. The included workflow publishes the app.
+
+**Any other static host:** upload the `app` folder. No file is larger than 20 MB.
+
+To try it on a computer: `npm start`, then open http://localhost:8080/voicelog/.
+
+## Install it on a phone
+
+The app has its own Install button. To send people straight to it, add `#install` to your link, for example `https://your-site.example/#install`.
+
+- **iPhone (iOS 16.4 or newer):** open the link in Safari, tap Share, then Add to Home Screen. Open it from there before downloading the speech engine.
+- **Android:** open the link in Chrome and tap Install app.
+
+## What to expect
+
+- It listens until you tap Stop. After a call or another interruption it reconnects and notes the gap in the transcript.
+- **The app must stay on screen.** It keeps the screen awake, and Dim screen turns it black to save battery. iPhones suspend web apps when the phone is locked or you switch apps, so nothing is heard during that time. Android may keep going in the background, but don't rely on it.
+- The speech engine is one download of 137 MB. Phones that cannot run it fall back to a light engine, which is much less accurate; you can also choose under Saved.
+- English only. Names and technical terms are the most common mistakes; tap a line to fix it.
+- Voices are clearest when people take turns. People talking over each other, very short replies and similar voices cause mix-ups. Tap a name to rename it or join two voices, or set the exact number of people under Saved.
+- Get consent before recording. Many places require it from everyone.
+
+## How it works
+
+`mic-worklet.js` (audio thread) sends sound to `worker.js`, which runs `engine/pipeline.js`: find speech, split it where the voice changes, match each part to a known voice, write the words. `engine/speakers.js` holds the voice-matching settings. Run the tests with `npm test`. After editing any app file, bump `VERSION` in `sw.js` so installed copies update.
+
+## Credits and licenses
+
+| Part | Work | License |
+|---|---|---|
+| High-accuracy speech engine | [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m), NVIDIA NeMo and Suno.ai | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Telling voices apart | [WeSpeaker ResNet34-LM](https://github.com/wenet-e2e/wespeaker), trained on VoxCeleb | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Light speech engine | [Moonshine Tiny](https://github.com/moonshine-ai/moonshine) (English), Useful Sensors | MIT |
+| Speaker changes | [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0), CNRS | MIT |
+| Finding speech | [Silero VAD](https://github.com/snakers4/silero-vad), Silero Team | MIT |
+| Running the models | [ONNX Runtime Web](https://github.com/microsoft/onnxruntime), Microsoft | MIT |
+| Typeface | [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) | SIL OFL 1.1 |
+
+The [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project converted the models. The changes made to the CC BY 4.0 models, the copyright notices and the full license texts are in [app/licenses.txt](app/licenses.txt), and the app shows them under Saved > Credits and licenses. None of these projects endorses Voicelog.
