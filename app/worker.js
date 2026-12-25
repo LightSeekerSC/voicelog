@@ -172,5 +172,6 @@ const actions = {
   },
   correct: ({ item, voice }) => speakers?.correct(item, voice),
   merge: ({ from, into }) => speakers?.merge(from, into),
+  forget: ({ id }) => speakers?.forget(id),
 };
 self.onmessage = async ({ data }) => { try { await actions[data.type](data); } catch (e) { fail(e); } };

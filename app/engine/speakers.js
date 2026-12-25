@@ -99,6 +99,13 @@ export class Speakers {
     if (this.last === from) this.last = into;
   }
 
+  /** The user deleted this voice. If that person speaks again, they start over as a new voice. */
+  forget(id) {
+    this.voices.delete(id);
+    this.items = this.items.filter((i) => i.voice !== id);
+    if (this.last === id) this.last = this.items.at(-1)?.voice ?? null;
+  }
+
   /** The user says "this line was actually X". Moves its voiceprint so future guesses improve. */
   correct(itemId, voice) {
     const it = this.items.find((i) => i.id === itemId);

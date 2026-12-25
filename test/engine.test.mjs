@@ -36,6 +36,12 @@ test('voices survive saving and resuming', () => {
   const r = new Speakers(); r.load(structuredClone(s.save()));
   assert.equal(r.assign(3, say(b), 4), 2); assert.equal(r.assign(4, say(person()), 4), 3);
 });
+test('a deleted voice is forgotten, and its number is not reused', () => {
+  const s = new Speakers(), a = person(), b = person();
+  s.assign(1, say(a), 4); s.assign(2, say(b), 4); s.forget(2);
+  assert.equal(s.last, 1); assert.equal(s.assign(3, say(a), 4), 1); assert.equal(s.assign(4, say(b), 4), 3);
+  s.forget(1); s.forget(3); assert.equal(s.last, null); assert.equal(s.assign(5, say(a), 4), 4);
+});
 for (const rate of [44100, 48000, 16000]) test(`resampling ${rate} Hz keeps pitch, removes what 16 kHz cannot hold`, () => {
   const tone = (hz) => { const r = new Resampler(rate), out = []; const x = Float32Array.from({ length: rate }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate));
     for (let i = 0; i < x.length; i += 2048) out.push(...r.run(x.slice(i, i + 2048))); return out; };

@@ -27,7 +27,7 @@ The app has its own Install button. To send people straight to it, add `#install
 - **The app must stay on screen.** It keeps the screen awake, and Dim screen turns it black to save battery. iPhones suspend web apps when the phone is locked or you switch apps, so nothing is heard during that time. Android may keep going in the background, but don't rely on it.
 - The speech engine is one download of 137 MB. Phones that cannot run it fall back to a light engine, which is much less accurate; you can also choose under Saved.
 - English only. Names and technical terms are the most common mistakes; tap a line to fix it.
-- Voices are clearest when people take turns. People talking over each other, very short replies and similar voices cause mix-ups. Tap a name to rename it or join two voices, or set the exact number of people under Saved.
+- Voices are clearest when people take turns. People talking over each other, very short replies and similar voices cause mix-ups. Tap a name to rename it, join two voices, or delete a voice with everything it said, or set the exact number of people under Saved.
 - Get consent before recording. Many places require it from everyone.
 
 ## How it works

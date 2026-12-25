@@ -23,5 +23,6 @@ export const store = {
   saveSession: (s) => tx('sessions', 'readwrite', (o) => { o.put(s); }),
   saveLines: (lines) => tx('lines', 'readwrite', (o) => { for (const l of lines) o.put(l); }),
   removeLine: (session, id) => tx('lines', 'readwrite', (o) => { o.delete([session, id]); }),
+  removeLines: (session, ids) => tx('lines', 'readwrite', (o) => { for (const id of ids) o.delete([session, id]); }),
   removeSession: (id) => tx(['sessions', 'lines'], 'readwrite', (s, l) => { s.delete(id); l.delete(all(id)); }),
 };

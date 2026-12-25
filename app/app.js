@@ -1,6 +1,7 @@
 import { store } from './store.js';
 import { Mic } from './mic.js';
 import { sentences, continues } from './engine/text.js';
+import { Speakers } from './engine/speakers.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -55,6 +56,7 @@ const handlers = {
   },
   lines({ lines: fresh, voices, behind: b }) {
     if (!session) return;
+    fresh = fresh.filter((l) => !deleted.has(l.speaker)); // written just before its voice was deleted
     behind = b; known = null;
     $('preview').hidden = true;
     for (const l of fresh) { l.session = session.id; lines.push(l); append(l); }
@@ -223,7 +225,9 @@ function mark(text) {
 }
 
 // ---------- transcript ----------
-const nameOf = (id) => session?.names[id] || `Voice ${voiceList().indexOf(id) + 1 || id}`;
+const nameOf = (id) => session?.names[id] || `Voice ${numberOf(id)}`;
+// Numbers of deleted voices are not handed to anyone else, so "Voice 3" stays Voice 3 when Voice 2 is deleted.
+const numberOf = (id) => { let n = voiceList().indexOf(id) + 1; if (!n) return id; for (const gone of session?.skipped ?? []) if (n >= gone) n++; return n; };
 let known = null;            // cached, because long transcripts have thousands of lines
 const voiceList = () => { if (!known) { const s = new Set(); for (const l of lines) if (!l.gap) s.add(l.speaker); known = [...s]; } return known; };
 const LIVE = 250;            // while listening, only the latest lines stay on screen; all of them stay saved
@@ -278,6 +282,23 @@ function follow(force) { if (force) sticky = true; if (sticky && !touching) box.
 $('to-live').onclick = () => follow(true);
 
 // ---------- fixing names and lines ----------
+let deleted = new Set();     // voices deleted since this transcript was opened
+/** Tells the running engine, and also the saved voices, which are what Resume starts from. */
+function teach(type, data, change) {
+  send(type, data);
+  if (!session.voices) return;
+  const s = new Speakers(); s.load(session.voices); change(s); session.voices = s.save();
+}
+function deletePerson(id) {
+  const gone = lines.filter((l) => !l.gap && l.speaker === id).map((l) => l.id);
+  session.skipped = [...(session.skipped ?? []), numberOf(id)].sort((a, b) => a - b);
+  deleted.add(id); delete session.names[id];
+  lines = lines.filter((l) => l.gap || l.speaker !== id);
+  session.first = lines.find((l) => !l.gap)?.text.slice(0, 90) ?? '';
+  teach('forget', { id }, (s) => s.forget(id));
+  const from = session.id;
+  save(() => store.removeLines(from, gone)); saveSession(); draw();
+}
 function editPerson(id) {
   const d = $('person'), others = voiceList().filter((v) => v !== id);
   $('person-name').value = session.names[id] || ''; $('person-name').placeholder = nameOf(id);
@@ -286,9 +307,16 @@ function editPerson(id) {
   $('person-merge').hidden = !others.length;
   $('person-merge').lastElementChild.replaceChildren(...others.map((o) => chip(o, () => {
     d.close('cancel');
-    send('merge', { from: id, into: o });
+    teach('merge', { from: id, into: o }, (s) => s.merge(id, o));
     handlers.relabel({ merged: [[id, o]], moved: [] });
   })));
+  const count = lines.reduce((n, l) => (l.speaker === id ? n + Math.max(1, sentences(l.text).length) : n), 0), many = count === 1 ? '1 line' : `${count} lines`, del = $('person-delete');
+  del.textContent = `Delete this voice and its ${many}`; delete del.dataset.armed;
+  del.onclick = () => {
+    if (!del.dataset.armed) { del.dataset.armed = 1; del.textContent = `Tap again to delete ${many} for good`; return; }
+    d.close('cancel'); deletePerson(id);
+  };
+  $('person-cancel').onclick = () => d.close('cancel');
   d.onclose = () => {
     if (d.returnValue !== 'save') return;
     const name = $('person-name').value.trim();
@@ -298,7 +326,7 @@ function editPerson(id) {
   d.returnValue = 'cancel'; d.showModal();
 }
 function editLine(l) {
-  const d = $('line'), ids = voiceList(), fresh = Math.max(...ids) + 1;
+  const d = $('line'), ids = voiceList(), fresh = Math.max(...ids, ...deleted) + 1;
   let who = l.speaker;
   $('line-text').value = l.text;
   const buttons = [...ids, fresh].map((id) => { const b = chip(id, () => { who = id; paint(); }, id === fresh ? 'Someone new' : undefined); b.value = id; return b; });
@@ -318,7 +346,7 @@ function editLine(l) {
 async function openSession(s) {
   if (listening) await stop();
   if (finishing) { notice('Finishing the last words first…'); await finishing; }
-  limit = Infinity;
+  limit = Infinity; deleted = new Set();
   session = s; lines = s ? (await store.lines(s.id)).sort((a, b) => a.at - b.at) : [];
   notice(''); draw(); box.scrollTop = 0; sticky = true;
 }
