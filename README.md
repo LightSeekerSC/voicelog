@@ -32,6 +32,7 @@ The app has its own Install button. To send people straight to it, add `#install
 - Voices you name are remembered and recognized in later transcripts. In tests with 75 people, each learned from about 15 seconds of speech, 74 to 82% of their sentences got the right name (the rest showed up as an unnamed voice), and fewer than 1 in 100 sentences from strangers got a name by mistake; tap the name and choose "This isn't ..." to undo that. Saved > Remembered voices lists everyone, and Forget erases what someone sounds like. Labels such as "Unknown" are not remembered.
 - At most five unnamed voices are kept (more if you set a higher number of people). When another turns up, the one silent longest is dropped from the list; its words stay as "Unnamed voice". Naming a voice frees its number.
 - Tap a voice to name it and pick its color. A named person keeps that color in every transcript. Saved has separate sizes for the transcript and for buttons and menus.
+- Mute a voice to leave it out of the transcript and of anything you share, here and, if it has a name, in later transcripts. Its words are still written down and kept on the device, so unmuting brings them back; use Delete to remove them for good.
 - Get consent before recording. Many places require it from everyone.
 
 ## How it works

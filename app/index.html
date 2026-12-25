@@ -69,6 +69,7 @@
   <label for="person-name">Name</label>
   <input id="person-name" autocomplete="off" autocapitalize="words" maxlength="40">
   <div id="person-colour" role="group" aria-label="Color"><p>Color</p><div></div></div>
+  <button id="person-mute" type="button" class="wide"><span></span><small></small></button>
   <div id="person-merge"><p>Same person as</p><div class="chips"></div></div>
   <button id="person-delete" type="button" class="danger"></button>
   <p id="person-hint" class="fine">Voices you name are recognized in later transcripts too.</p>
@@ -122,6 +123,7 @@
 
 <dialog id="share"><div class="sheet">
   <h2>Share transcript</h2>
+  <p id="share-muted" class="fine" hidden>Muted voices are left out.</p>
   <button id="share-send" class="main">Send or save file</button>
   <button id="share-copy" class="wide">Copy text</button>
   <button id="share-close" class="plain">Cancel</button>

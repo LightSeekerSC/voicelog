@@ -3,7 +3,7 @@ import { Mic } from './mic.js';
 import { sentences, continues } from './engine/text.js';
 import { Speakers, OWN, PERSON, isPerson } from './engine/speakers.js';
 
-const APP = 12;              // version shown to people; must match VERSION in sw.js
+const APP = 13;              // version shown to people; must match VERSION in sw.js
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -61,14 +61,15 @@ const handlers = {
     behind = b;
     $('preview').hidden = true;
     keepVoices(voices); session.updated = Date.now(); session.seconds = elapsed();
-    for (const l of fresh) { l.session = session.id; if (people.has(l.speaker)) session.names[l.speaker] = people.get(l.speaker).name; }
+    for (const l of fresh) { l.session = session.id; arrive(l.speaker); }
     const before = lines.length; lines.push(...fresh); known = null;
     if (fresh.length && [recycle(), makeWay()].includes(true)) draw(); else for (let i = before; i < lines.length; i++) append(lines[i]);
     if (sticky && listening && onScreen > LIVE * 1.6) { limit = LIVE; draw(); }
-    if (fresh.length) { session.first ||= fresh[0].text.slice(0, 90); saveLines(fresh); showPeople(); }
+    if (fresh.length) { session.first ||= firstWords(); saveLines(fresh); showPeople(); }
     saveSession(); follow();
   },
-  preview({ text }) { if (listening && text) { $('preview').textContent = `${text} …`; $('preview').hidden = false; follow(); } },
+  // Nobody knows yet whose words these are, so with someone muted they are not shown until that is clear.
+  preview({ text }) { if (listening && text) { $('preview').textContent = session.muted?.length || [...people.values()].some((p) => p.muted) ? 'Someone is speaking …' : `${text} …`; $('preview').hidden = false; follow(); } },
   relabel({ merged, moved }) { if (engineFor === session?.id) relabel(merged, moved); },
   behind({ seconds }) { behind = seconds; if (finishing) status(); },
   error({ message }) {
@@ -216,7 +217,7 @@ function status(text) {
   const now = text ?? (finishing ? `Writing the last ${behind > 1 ? `${Math.round(behind)} s` : 'words'}…` : !listening ? 'Not listening' : lostAt ? 'Reconnecting…' : behind > 6 ? `Catching up, ${Math.round(behind)} s behind` : 'Listening');
   if (engineReady) $('state').textContent = now;
   $('dark-state').textContent = now;
-  $('dim').hidden = !listening; $('fresh').hidden = listening || !!finishing || !session; $('open-share').hidden = !lines.length;
+  $('dim').hidden = !listening; $('fresh').hidden = listening || !!finishing || !session; $('open-share').hidden = !lines.some(isShown);
   offerInstall(); offerUpdate();
 }
 setInterval(() => { if (listening) status(); }, 1000);
@@ -245,11 +246,30 @@ const now = (id) => { while (gone.has(id)) id = gone.get(id); return id; };
 const isNamed = (id) => people.has(id) || !!session?.names[id];
 const isRetired = (id) => !!session?.retired?.includes(id) && !isNamed(id);
 const nameOf = (id) => people.get(id)?.name || session?.names[id] || (isRetired(id) ? 'Unnamed voice' : `Voice ${numberOf(id)}`);
+/** Muted voices are still written down, but left out of everything people see, so unmuting brings the words back. */
+const isMuted = (id) => !!session?.muted?.includes(id);
+const isShown = (l) => !l.gap && !isMuted(l.speaker);
+const firstWords = () => lines.find(isShown)?.text.slice(0, 90) ?? '';
 const personNamed = (name) => [...people.values()].find((p) => p.name.toLowerCase() === name.toLowerCase());
 const savePerson = (p) => { const copy = { ...p }; return save(() => store.savePerson(copy)); };
 const profile = (id) => { const p = people.get(id); return p?.sum && { sum: p.sum, seconds: p.seconds }; };
 /** Named in this transcript and never heard in another. */
 const onlyHere = (p) => p.from === session.id && p.last === session.id;
+
+/** Someone with a name turns up in this transcript. Whoever was muted before starts out muted here too. */
+function arrive(id) {
+  const p = people.get(id); if (!p) return;
+  if (p.muted && !session.names[id] && !isMuted(id)) (session.muted ??= []).push(id);
+  session.names[id] = p.name;
+}
+function setMuted(id, on) {
+  const p = people.get(id);
+  if (p) { p.muted = on; savePerson(p); }
+  if (session) {
+    session.muted = [...(session.muted ?? []).filter((v) => v !== id), ...(on ? [id] : [])];
+    session.first = firstWords(); saveSession(); draw();
+  }
+}
 
 /** The lowest number no other unnamed voice is using. Naming a voice frees its number. */
 function numberOf(id) {
@@ -315,18 +335,19 @@ function relabel(merged, moved = []) {
   for (const [from, into] of merged) {
     for (const l of lines) if (!l.gap && l.speaker === from) { l.speaker = into; changed.push(l); }
     const { names, numbers = {}, colours = {} } = session;
-    if (people.has(into)) names[into] = people.get(into).name; else if (names[from]) names[into] ||= names[from];
+    if (people.has(into)) arrive(into); else if (names[from]) names[into] ||= names[from];
     if (colours[from] !== undefined) colours[into] ??= colours[from];
     if (session.chosen?.[from] !== undefined) { if (!people.has(into)) session.chosen[into] ??= session.chosen[from]; delete session.chosen[from]; }
     delete names[from]; delete numbers[from]; delete colours[from];
     if (names[into]) delete numbers[into];
+    if (isMuted(from)) session.muted = [...session.muted.filter((v) => v !== from && v !== into), into];
   }
   for (const [id, voice] of moved) {
     const l = lines.find((x) => x.id === id); if (!l) continue;
     l.speaker = voice; changed.push(l);
-    if (people.has(voice)) session.names[voice] = people.get(voice).name;
+    arrive(voice);
   }
-  if (changed.length) { saveLines(changed); saveSession(); draw(); }
+  if (changed.length) { session.first = firstWords(); saveLines(changed); saveSession(); draw(); }
 }
 
 /** Two voices are one person. */
@@ -334,6 +355,7 @@ function join(from, into) {
   const profiles = [...(session.parked ?? []).filter(([id]) => id === from), ...[from, into].filter(profile).map((id) => [id, profile(id)])];
   const p = people.get(into), k = picked(from);
   if (p && !people.has(from) && p.colour === undefined && k !== undefined) { p.colour = k; savePerson(p); }
+  if (p && isMuted(from)) { p.muted = true; savePerson(p); }
   gone.delete(into); gone.set(from, into);
   session.retired = session.retired?.filter((id) => id !== from && id !== into); session.parked = session.parked?.filter(([id]) => id !== from);
   teach('join', { from, into, profiles }, (s) => s.join(from, into, profiles));
@@ -364,6 +386,7 @@ function notThem(id) {
     teach('part', { from: id, into, before }, (s) => s.part(id, into, before));
   } else teach('forget', { id }, (s) => s.forget(id));
   restore(id);
+  session.muted = session.muted?.filter((v) => v !== id);
   delete session.names[id]; relabel([[id, into]]);
   return into;
 }
@@ -372,14 +395,16 @@ function deleteVoice(id) {
   gone.set(id, null);
   for (const k of ['names', 'numbers', 'colours', 'chosen']) delete session[k]?.[id];
   lines = lines.filter((l) => l.gap || l.speaker !== id);
-  session.first = lines.find((l) => !l.gap)?.text.slice(0, 90) ?? '';
+  session.muted = session.muted?.filter((v) => v !== id);
+  session.first = firstWords();
   teach('forget', { id }, (s) => s.forget(id));
   restore(id);
   save(() => store.removeLines(from, mine)); saveSession(); draw();
 }
 /** Keeps the list of unnamed voices short. The words of a voice that makes room stay in the transcript. */
 function recycle() {
-  const open = voiceList().filter((v) => !isNamed(v) && !isRetired(v)), most = Math.max(UNNAMED, +$('max').value);
+  // A muted voice stays, or it would come back as a new one that is not muted.
+  const open = voiceList().filter((v) => !isNamed(v) && !isRetired(v) && !isMuted(v)), most = Math.max(UNNAMED, +$('max').value);
   if (open.length <= most) return false;
   const heard = new Map(); for (const l of lines) if (!l.gap) heard.set(l.speaker, l.at);
   open.sort((a, b) => heard.get(a) - heard.get(b));
@@ -433,6 +458,7 @@ let lastTurn = null;
 function append(l) {
   $('empty').hidden = true; onScreen++;
   if (l.gap) { $('log').append(el('div', { className: 'gap', textContent: l.gap })); lastTurn = null; return; }
+  if (isMuted(l.speaker)) return;
   if (!lastTurn || lastTurn.speaker !== l.speaker || l.at - lastTurn.until > 60000) {
     const p = el('div', { className: 'words' });
     const node = el('section', { className: 'turn' },
@@ -453,22 +479,22 @@ function append(l) {
 }
 function draw() {
   $('log').replaceChildren(); lastTurn = null; known = null; onScreen = 0; makeWay();
-  const hidden = Math.max(0, lines.length - limit);
+  const shown = lines.filter((l) => l.gap || isShown(l)), hidden = Math.max(0, shown.length - limit);
   if (hidden) $('log').append(el('button', { type: 'button', className: 'earlier', textContent: `Show ${hidden} earlier lines`, onclick() { const from = box.scrollHeight - box.scrollTop; limit = Infinity; sticky = false; draw(); box.scrollTop = box.scrollHeight - from; } }));
-  for (const l of hidden ? lines.slice(hidden) : lines) append(l);
+  for (const l of hidden ? shown.slice(hidden) : shown) append(l);
   $('empty').hidden = !!lines.length || listening || !$('welcome').hidden;
   $('title').textContent = session ? new Date(session.id).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : 'Voicelog';
   showPeople(); if (engineReady) status(); follow();
 }
 function showPeople() {
-  const ids = voiceList().filter((id) => !isRetired(id)), key = ids.map((id) => `${id}:${nameOf(id)}:${isNamed(id)}:${colour(id)}`).join('|');
-  $('open-share').hidden = !lines.length;
+  const ids = voiceList().filter((id) => !isRetired(id)), key = ids.map((id) => `${id}:${nameOf(id)}:${isNamed(id)}:${colour(id)}:${isMuted(id)}`).join('|');
+  $('open-share').hidden = !lines.some(isShown);
   if (key === $('people').dataset.key) return;
   $('people').dataset.key = key;
   $('people').hidden = !ids.length;
-  $('people').replaceChildren(...ids.map((id) => chip(id, () => editPerson(id), isNamed(id) ? nameOf(id) : `Name ${nameOf(id).toLowerCase()}`)));
+  $('people').replaceChildren(...ids.map((id) => chip(id, () => editPerson(id), isNamed(id) || isMuted(id) ? nameOf(id) : `Name ${nameOf(id).toLowerCase()}`)));
 }
-function chip(id, onclick, label = nameOf(id)) { const b = el('button', { type: 'button', textContent: label, onclick }); b.dataset.c = colour(id); return b; }
+function chip(id, onclick, label = nameOf(id)) { const b = el('button', { type: 'button', textContent: isMuted(id) ? `${label} (muted)` : label, className: isMuted(id) ? 'muted' : '', onclick }); b.dataset.c = colour(id); return b; }
 
 let sticky = true;
 const box = $('scroll');
@@ -492,6 +518,10 @@ function editPerson(id) {
   const swatches = COLOURS.map((name, i) => { const b = el('button', { type: 'button', ariaLabel: name, onclick: () => { k = i; paint(); } }); b.dataset.c = i; return b; });
   const paint = () => swatches.forEach((b, i) => b.setAttribute('aria-pressed', i === k));
   paint(); $('person-colour').lastElementChild.replaceChildren(...swatches); $('person-colour').hidden = isRetired(id);
+  const mute = $('person-mute'), quiet = isMuted(id);
+  mute.hidden = isRetired(id); mute.firstElementChild.textContent = quiet ? 'Unmute this voice' : 'Mute this voice';
+  mute.lastElementChild.textContent = quiet ? 'Brings their words back' : 'Hides their words until you unmute';
+  mute.onclick = () => d.close('mute');
   $('person-merge').hidden = !others.length;
   $('person-merge').lastElementChild.replaceChildren(...others.map((o) => chip(o, () => {
     d.close('cancel');
@@ -504,7 +534,13 @@ function editPerson(id) {
     d.close('cancel'); deleteVoice(id);
   };
   $('person-cancel').onclick = () => d.close('cancel');
-  d.onclose = () => { if (d.returnValue === 'save') rename(id, $('person-name').value.trim()).then(() => { if (k !== first) setColour(now(id), k); }); };
+  d.onclose = async () => {
+    const how = d.returnValue;
+    if (how !== 'save' && how !== 'mute') return;
+    await rename(id, $('person-name').value.trim());
+    if (k !== first) setColour(now(id), k);
+    if (how === 'mute') setMuted(now(id), !quiet);
+  };
   d.returnValue = 'cancel'; d.showModal();
 }
 function editLine(l) {
@@ -520,7 +556,7 @@ function editLine(l) {
     l.text = $('line-text').value.trim() || l.text;
     if (who !== l.speaker) {
       l.speaker = who; gone.delete(who);
-      if (people.has(who)) session.names[who] = people.get(who).name;
+      arrive(who);
       if (engineFor === session.id) send('correct', { item: l.id, voice: who, profile: profile(who) });
       saveSession();
     }
@@ -559,7 +595,7 @@ async function drawHistory() {
     return el('li', {}, pick, del);
   }));
   $('known').hidden = !people.size;
-  $('known').lastElementChild.replaceChildren(...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => el('li', {}, el('span', { textContent: p.name }), confirmed('Forget', () => {
+  $('known').lastElementChild.replaceChildren(...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => el('li', {}, el('span', { textContent: p.muted ? `${p.name} (muted)` : p.name }), ...(p.muted ? [el('button', { type: 'button', className: 'plain', textContent: 'Unmute', onclick() { setMuted(p.id, false); drawHistory(); } })] : []), confirmed('Forget', () => {
     forgetPerson(p.id); if (engineFor && engineFor === session?.id) teach('forget', { id: p.id }, (s) => s.forget(p.id)); drawHistory();
   }))));
   if (!list.length) $('sessions').append(el('li', { textContent: 'Nothing saved yet.' }));
@@ -601,6 +637,7 @@ $('show-licenses').onclick = async () => {
 function asText() {
   const out = [new Date(session.id).toLocaleString(), '']; let who, until = 0, last = '';
   for (const l of lines) {
+    if (isMuted(l.speaker)) continue;
     if (l.gap) { out.push(`[${l.gap}]`, ''); who = null; continue; }
     if (l.speaker !== who || l.at - until > 60000) { out.push('', `${nameOf(l.speaker)} (${clock(l.at)})`); last = ''; }
     for (const s of sentences(l.text)) { if (last && continues(last, s)) out[out.length - 1] += ` ${s}`; else out.push(s); last = s; }
@@ -608,7 +645,7 @@ function asText() {
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }
-$('open-share').onclick = () => $('share').showModal();
+$('open-share').onclick = () => { $('share-muted').hidden = !lines.some((l) => !l.gap && isMuted(l.speaker)); $('share').showModal(); };
 $('share-close').onclick = () => $('share').close();
 $('share-copy').onclick = async () => { $('share').close(); try { await navigator.clipboard.writeText(asText()); notice('Copied.'); setTimeout(() => { if ($('notice').textContent === 'Copied.') notice(''); }, 2000); } catch { notice('Copying was blocked. Use “Send or save file” instead.'); } };
 $('share-send').onclick = async () => {
