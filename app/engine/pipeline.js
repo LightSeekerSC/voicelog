@@ -11,7 +11,8 @@ export const LIMITS = {
   minSpeech: 0.2,
   clip: 8,           // seconds of someone's speech used to recognise them
   clipSlow: 4,       // the same on a phone that struggles: half the work, slightly less accurate
-  preview: 1.2,      // how often the unfinished line is refreshed, at most
+  preview: 1.5,      // seconds of speech before the unfinished line is first shown
+  previewGrowth: 1.6, // it is refreshed when it has grown this much: each time costs as much as all of it so far
   previewMax: 900,   // ms; if a preview takes longer than this the phone is too slow for them
 };
 
@@ -29,6 +30,7 @@ export class Pipeline {
     this.cur = null;
     this.loudness = 0.05; this.gain = 1;
     this.nextItem = 1; this.lastPreview = 0; this.previewCost = 0;
+    this.previews = 'words';     // or 'sign': only say that someone is speaking, or 'off'. Saves battery.
     this.running = null;
   }
 
@@ -200,11 +202,15 @@ export class Pipeline {
 
   previewDue() {
     // Previews are a luxury: at most a fifth of the time, and never while finished speech is waiting.
-    const gap = Math.max(LIMITS.preview * 1000, this.previewCost * 4);
-    return this.cur && !this.noPreview && this.previewCost < LIMITS.previewMax && this.cur.voiced > 0.4 * RATE && this.cur.quiet === 0 && this.now() - this.lastPreview > gap;
+    const u = this.cur;
+    if (!u || this.previews === 'off' || u.voiced <= 0.4 * RATE || u.quiet) return false;
+    if (this.previews === 'sign') return !u.shown;
+    return u.length >= (u.shown ? u.shown * LIMITS.previewGrowth : LIMITS.preview * RATE) && !this.noPreview && this.previewCost < LIMITS.previewMax && this.now() - this.lastPreview > this.previewCost * 4;
   }
   async preview() {
     const t = this.now();
+    this.cur.shown = this.cur.length;
+    if (this.previews === 'sign') return this.emit({ type: 'preview', text: '', sign: true });
     const text = tidy(await this.recognizer.run(level(concat(this.cur.chunks))));
     this.lastPreview = this.now(); this.previewCost = this.lastPreview - t;
     this.emit({ type: 'preview', text });

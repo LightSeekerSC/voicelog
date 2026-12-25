@@ -3,7 +3,7 @@ import { Mic } from './mic.js';
 import { sentences, continues } from './engine/text.js';
 import { Speakers, OWN, PERSON, isPerson } from './engine/speakers.js';
 
-const APP = 13;              // version shown to people; must match VERSION in sw.js
+const APP = 14;              // version shown to people; must match VERSION in sw.js
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -49,6 +49,7 @@ const handlers = {
     $('bar-text').textContent = 'Starting the speech engine…'; $('state').textContent = 'Getting ready…'; },
   ready() {
     engineReady = true; localStorage.removeItem('loading');
+    localStorage.threads ??= 1; // fast enough, so there is no need to measure again until the next version
     if (localStorage.fellBack) { localStorage.removeItem('fellBack'); notice('This phone could not run the high-accuracy engine, so Voicelog is using the light one.'); }
     $('welcome').hidden = true; $('controls').hidden = false; $('record').disabled = false;
     $('state').textContent = 'Not listening';
@@ -69,8 +70,9 @@ const handlers = {
     saveSession(); follow();
   },
   // Nobody knows yet whose words these are, so with someone muted they are not shown until that is clear.
-  preview({ text }) { if (listening && text) { $('preview').textContent = session.muted?.length || [...people.values()].some((p) => p.muted) ? 'Someone is speaking …' : `${text} …`; $('preview').hidden = false; follow(); } },
+  preview({ text, sign }) { if (listening && (text || sign)) { $('preview').textContent = sign || someoneMuted() ? 'Someone is speaking …' : `${text} …`; $('preview').hidden = false; follow(); } },
   relabel({ merged, moved }) { if (engineFor === session?.id) relabel(merged, moved); },
+  slow({ later }) { localStorage.threads = 2; if (!later) { localStorage.removeItem('loading'); location.reload(); } },
   behind({ seconds }) { behind = seconds; if (finishing) status(); },
   error({ message }) {
     if (!engineReady) {
@@ -89,7 +91,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) relea
 worker.onmessage = ({ data }) => { if (touching && /lines|preview|relabel/.test(data.type)) queue.push(data); else { if (queue.length && data.type === 'stopped') release(); receive(data); } };
 worker.onerror = () => handlers.error({ message: 'The speech engine stopped. This app needs iOS 16.4 or newer, or a current version of Chrome.' });
 
-function prepare() { $('controls').hidden = false; $('record').disabled = true; $('state').textContent = 'Getting ready…'; draw(); send('prepare', { engine }); }
+function prepare() { $('controls').hidden = false; $('record').disabled = true; $('state').textContent = 'Getting ready…'; draw(); send('prepare', { engine, threads: +(localStorage.threads ?? 0) }); }
 
 // ---------- first run ----------
 // Android can install from a button. Apple gives web apps no such button, so iPhones get the exact steps instead.
@@ -147,7 +149,11 @@ $('later').onclick = () => { engine = 'light'; $('welcome').hidden = true; prepa
 
 // ---------- listening ----------
 const mic = new Mic({
-  onLevel: (peak) => $('record').style.setProperty('--level', Math.min(1, Math.sqrt(peak) * 1.2).toFixed(2)),
+  // Drawn in steps and only when it changes, because a screen that never rests costs battery.
+  onLevel(peak) {
+    const level = $('dark').hidden ? Math.round(Math.min(1, Math.sqrt(peak) * 1.2) * 8) / 8 : 0;
+    if (level !== ring) { ring = level; $('record').style.setProperty('--level', level); }
+  },
   onPort: (port, rate) => send('mic', { port, rate }, [port]),
   onState(state) {
     if (state === 'on') {
@@ -157,6 +163,7 @@ const mic = new Mic({
     status();
   },
 });
+let ring = 0;
 const awakeWarning = () => (mic.awake === false ? 'The app can’t keep the screen on here. Turn off auto-lock in your phone’s display settings while you record.' : '');
 const elapsed = () => savedSeconds + (listening ? (Date.now() - resumedAt) / 1000 : 0);
 
@@ -205,7 +212,7 @@ async function stop() {
   keepVoices(voices); session.updated = Date.now();
   $('preview').hidden = true; $('dark').hidden = true; notice('');
   if (lines.length) await saveSession(); else { const id = session.id; session = null; await save(() => store.removeSession(id)); }
-  $('record').style.removeProperty('--level');
+  $('record').style.removeProperty('--level'); ring = 0;
   draw(); status(); finished();
 }
 $('record').onclick = () => (finishing ? (send('skip'), receive({ type: 'stopped', voices: session.voices })) : listening ? stop() : start());
@@ -218,12 +225,28 @@ function status(text) {
   if (engineReady) $('state').textContent = now;
   $('dark-state').textContent = now;
   $('dim').hidden = !listening; $('fresh').hidden = listening || !!finishing || !session; $('open-share').hidden = !lines.some(isShown);
-  offerInstall(); offerUpdate();
+  offerInstall(); offerUpdate(); choosePreviews();
 }
+const someoneMuted = () => !!session?.muted?.length || [...people.values()].some((p) => p.muted);
+/** Words for an unfinished sentence are the most work per word, so they are only made when someone can see them. */
+let previews = 'words';
+function choosePreviews() {
+  const mode = document.hidden || !$('dark').hidden ? 'off' : localStorage.live === 'off' || someoneMuted() ? 'sign' : 'words';
+  if (mode === previews) return;
+  previews = mode; send('previews', { mode });
+  if (mode === 'off') $('preview').hidden = true;
+}
+let touchedAt = Date.now();
+for (const e of ['pointerdown', 'keydown', 'wheel']) addEventListener(e, () => { touchedAt = Date.now(); }, { passive: true, capture: true });
+function dim(on) { $('dark').hidden = !on; choosePreviews(); if (!on) follow(true); }
+setInterval(() => {
+  const after = +(localStorage.dim ?? 0);
+  if (listening && after && Date.now() - touchedAt > after * 60000 && $('dark').hidden && !document.querySelector('dialog[open]')) dim(true);
+}, 1000);
 setInterval(() => { if (listening) status(); }, 1000);
 setInterval(() => { if (listening) { session.seconds = elapsed(); saveSession(); } }, 15000);
-$('dim').onclick = () => { $('dark').hidden = false; };
-$('dark').onclick = () => { $('dark').hidden = true; follow(true); };
+$('dim').onclick = () => dim(true);
+$('dark').onclick = () => dim(false);
 $('fresh').onclick = () => openSession(null);
 
 function notice(text) { $('notice').textContent = text; $('notice').hidden = !text; }
@@ -623,6 +646,10 @@ function sizeControl(id, key, property, steps) {
 }
 sizeControl('text-size', 'textSize', '--size', [80, 90, 100, 115, 130, 150, 175, 200]);
 sizeControl('button-size', 'buttonSize', '--ui', [90, 100, 115, 130, 150]);
+$('live').value = localStorage.live ?? 'on';
+$('live').onchange = () => { localStorage.live = $('live').value; choosePreviews(); };
+$('auto-dim').value = localStorage.dim ?? '0';
+$('auto-dim').onchange = () => { localStorage.dim = $('auto-dim').value; };
 $('max').value = localStorage.max ?? '0';
 $('max').onchange = () => { localStorage.max = $('max').value; send('max', { value: +$('max').value }); };
 
@@ -718,6 +745,7 @@ async function boot() {
   }
   if (engine === 'best' && +(localStorage.loading ?? 0) >= 2) { engine = localStorage.engine = 'light'; localStorage.fellBack = '1'; localStorage.removeItem('loading'); }
   if (localStorage.version && +localStorage.version !== APP) { const text = `Updated to version ${APP}.`; notice(text); setTimeout(() => { if ($('notice').textContent === text) notice(''); }, 8000); }
+  if (+localStorage.version !== APP) localStorage.removeItem('threads'); // measure this phone again
   localStorage.version = APP;
   try { await loadPeople(); } catch (e) { console.error(e); }
   $('engine').value = engine;

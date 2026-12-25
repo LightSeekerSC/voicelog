@@ -3,9 +3,10 @@
 registerProcessor('mic', class extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.buf = new Float32Array(2048); this.n = 0; this.live = true;
+    // About eight parcels a second: each one wakes the engine, so more would cost battery.
+    this.size = Math.round(sampleRate / 8); this.buf = new Float32Array(this.size); this.n = 0; this.live = true;
     this.peak = 0; this.count = 0; this.zeros = 0;
-    this.port.onmessage = ({ data }) => { if (data.to) this.to = data.to; if (data.stop) this.live = false; };
+    this.port.onmessage = ({ data }) => { if (data.to) this.to = data.to; if (data.stop) { this.live = false; if (this.n) this.to?.postMessage(this.buf.slice(0, this.n)); this.n = 0; } };
   }
   process([input]) {
     const x = input[0];
@@ -17,12 +18,12 @@ registerProcessor('mic', class extends AudioWorkletProcessor {
         if (this.n === this.buf.length) {
           const full = this.buf;
           this.to.postMessage(full, [full.buffer]);
-          this.buf = new Float32Array(2048); this.n = 0;
+          this.buf = new Float32Array(this.size); this.n = 0;
         }
       }
       // Health report goes to the page from here, not from the engine: a busy engine must never look like a dead microphone.
       this.count += x.length;
-      if (this.count >= sampleRate / 10) {
+      if (this.count >= sampleRate / 5) {
         this.zeros = this.peak ? 0 : this.zeros + this.count;
         this.port.postMessage({ peak: this.peak, dead: (1000 * this.zeros) / sampleRate });
         this.peak = this.count = 0;

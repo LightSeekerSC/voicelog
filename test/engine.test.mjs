@@ -1,5 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { Speakers, PERSON } from '../app/engine/speakers.js';
+import { Pipeline } from '../app/engine/pipeline.js';
 import { Resampler } from '../app/engine/resample.js';
 
 // Synthetic voiceprints: a fixed direction per person plus noise.
@@ -101,4 +102,19 @@ for (const rate of [44100, 48000, 16000]) test(`resampling ${rate} Hz keeps pitc
   const y = tone(1000); assert.ok(Math.abs(y.length - 16000) < 40);
   for (let i = 1000; i < 15000; i++) assert.ok(Math.abs(y[i] - Math.sin((2 * Math.PI * 1000 * i) / 16000)) < 0.02);
   if (rate > 16000) assert.ok(Math.max(...tone(11000).slice(1000, 15000)) < 0.02);
+});
+
+test('unfinished sentences are recognised only when someone can see the words, and less often as they grow', async () => {
+  const count = async (mode) => {
+    let runs = 0; const seen = [];
+    const p = new Pipeline({ vad: { run: async () => 1 }, turns: { run: async () => ({ masks: new Uint8Array(100).fill(1), hop: 1600 }) }, voiceprint: { run: async () => null },
+      recognizer: { run: async () => { runs++; return 'words'; } }, speakers: new Speakers(), emit: (e) => e.type === 'preview' && seen.push(e.sign ? 'sign' : e.text) });
+    p.previews = mode;
+    for (let i = 0; i < 90; i++) await p.feed(new Float32Array(1600).fill(0.1)); // nine seconds without a pause
+    return { runs, seen };
+  };
+  const words = await count('words');
+  assert.ok(words.runs >= 3 && words.runs <= 5, `${words.runs} previews`);
+  assert.deepEqual(await count('sign'), { runs: 0, seen: ['sign'] });
+  assert.deepEqual(await count('off'), { runs: 0, seen: [] });
 });

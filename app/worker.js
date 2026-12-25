@@ -8,7 +8,7 @@ import { Resampler } from './engine/resample.js';
 
 const STORE = 'voicelog-models';
 const base = new URL('./models/', self.location.href);
-let models, pipe, speakers, port, max = 0, epoch = 0;
+let models, pipe, speakers, port, max = 0, epoch = 0, previews = 'words';
 let toldAt = 0;
 
 const say = (type, data = {}) => self.postMessage({ type, ...data });
@@ -77,11 +77,26 @@ async function tidyUp() {
   for (const k of await cache.keys()) if (!keep.has(k.url)) await cache.delete(k);
 }
 
+// One thread is enough for most phones and by far the easiest on the battery: a second one keeps spinning between two jobs,
+// even in silence, which more than doubled the work measured. It is only for phones that cannot keep up without it.
+const most = self.crossOriginIsolated ? Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+let threads = 1, tried = false;
+/** Can this device write down speech clearly faster than people talk? */
+async function fastEnough() {
+  const sound = Float32Array.from({ length: 4 * 16000 }, (_, i) => 0.2 * Math.sin(i * 0.06) * Math.sin(i * 0.0007));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const t = performance.now();
+    await models.recognizer.run(sound); await models.voiceprint.run(sound);
+    if (performance.now() - t < 2200) return true;
+  }
+  return false;
+}
+
 async function load() {
   const { files } = await missing(), cache = await caches.open(STORE);
   const file = async (name) => (await cache.match(keyFor(files.find((f) => f.name === name))));
   ort.env.wasm.wasmPaths = new URL('./vendor/', self.location.href).href;
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(/iPhone|iPad|Android|Mobile/.test(navigator.userAgent) ? 2 : 4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+  ort.env.wasm.numThreads = threads;
   const bytes = async (name) => new Uint8Array(await (await file(name)).arrayBuffer());
   const text = async (name) => (await file(name)).text();
   const open = async (name, extra) => ort.InferenceSession.create(await bytes(name), {
@@ -120,7 +135,7 @@ function begin({ voices, nextItem }) {
       say('lines', { lines, voices: speakers.save(), behind: pipe.behind - (pipe.writing ? (pipe.writing.audio.length - pipe.writing.lead) / 16000 : 0) });
     },
   });
-  pipe.nextItem = nextItem;
+  pipe.nextItem = nextItem; pipe.previews = previews;
 }
 
 function listen(newPort, rate) {
@@ -133,6 +148,7 @@ function listen(newPort, rate) {
     if (Date.now() - toldAt > 1000) { toldAt = Date.now(); say('behind', { seconds: pipe.behind }); }
     // If a slow phone falls far behind, skip live previews and spend everything on finished lines.
     pipe.noPreview = pipe.behind > 3;
+    if (pipe.behind > 12 && threads < most && !tried) { tried = true; say('slow', { later: true }); }
     pipe.feed(convert.run(data)).catch(fail);
   };
 }
@@ -146,22 +162,24 @@ const actions = {
     const old = engine === 'best' && need.length ? !(await missing('light')).need.length : false;
     say('checked', { total: sum(files), left: sum(need), old });
   },
-  async prepare({ engine: e }) {
-    engine = e;
+  async prepare({ engine: e, threads: n }) {
+    engine = e; threads = Math.min(most, n || 1);
     await download();
     say('loading');
     try { if (!models) await load(); } catch (err) { if (engine !== 'best') throw err; console.error(err); return say('unfit'); }
+    if (!n && most > 1 && !(await fastEnough())) return say('slow');
     say('ready', { threads: ort.env.wasm.numThreads, engine });
     tidyUp().catch(() => {});
   },
   begin, mic: ({ port: p, rate }) => listen(p, rate),
   async stop() {
     const mine = pipe;
-    await new Promise((ok) => setTimeout(ok, 50)); // let the last sound arrive
+    await new Promise((ok) => setTimeout(ok, 150)); // let the last sound arrive
     port?.close(); port = null;
     await mine?.flush();
     if (!mine?.skipped) say('stopped', { voices: speakers?.save() });
   },
+  previews({ mode }) { previews = mode; if (pipe) pipe.previews = mode; },
   skip: () => pipe?.skip(),
   max: ({ value }) => {
     max = value;

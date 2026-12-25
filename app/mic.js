@@ -53,7 +53,7 @@ export class Mic {
     this.onPort(port2, ctx.sampleRate);
   }
 
-  /** Called ten times a second by the audio thread. `dead` = ms of pure digital silence, which can mean the system cut us off. */
+  /** Called five times a second by the audio thread. `dead` = ms of pure digital silence, which can mean the system cut us off. */
   heard(dead) {
     // Some headsets send pure zeros between words, so silence alone only counts after a long time,
     // unless the system also says the microphone is muted or gone.
@@ -86,7 +86,8 @@ export class Mic {
     this.wanted = false; this.state = null;
     clearInterval(this.watch);
     this.release();
-    this.ctx?.close().catch(() => {}); this.ctx = null;
+    const ctx = this.ctx; this.ctx = null;
+    setTimeout(() => ctx?.close().catch(() => {}), 100); // after the last sound has been handed over
     this.lock?.release().catch(() => {}); this.lock = null;
   }
 

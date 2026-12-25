@@ -33,6 +33,7 @@ The app has its own Install button. To send people straight to it, add `#install
 - At most five unnamed voices are kept (more if you set a higher number of people). When another turns up, the one silent longest is dropped from the list; its words stay as "Unnamed voice". Naming a voice frees its number.
 - Tap a voice to name it and pick its color. A named person keeps that color in every transcript. Saved has separate sizes for the transcript and for buttons and menus.
 - Mute a voice to leave it out of the transcript and of anything you share, here and, if it has a name, in later transcripts. Its words are still written down and kept on the device, so unmuting brings them back; use Delete to remove them for good.
+- Battery: the engine runs on one thread unless the phone is measured to be too slow for that, because a second thread keeps spinning even in silence. Saved > Battery can also wait for a pause before showing words, and dim the screen when nobody touches it.
 - Get consent before recording. Many places require it from everyone.
 
 ## How it works
