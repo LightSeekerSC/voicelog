@@ -1,5 +1,5 @@
 // Makes the app work offline, and adds the two headers that let the speech engine use several CPU cores.
-const VERSION = 'voicelog-app-9';
+const VERSION = 'voicelog-app-10';
 const SHELL = ['./', 'styles.css', 'app.js', 'mic.js', 'store.js', 'worker.js', 'mic-worklet.js', 'manifest.webmanifest', 'licenses.txt',
   'engine/fbank.js', 'engine/models.js', 'engine/parakeet.js', 'engine/pipeline.js', 'engine/resample.js', 'engine/speakers.js', 'engine/text.js',
   'vendor/ort.wasm.min.mjs', 'vendor/ort-wasm-simd-threaded.mjs', 'vendor/ort-wasm-simd-threaded.wasm',

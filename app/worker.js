@@ -170,8 +170,9 @@ const actions = {
     const change = speakers.refine();
     if (change.merged.length || change.moved.length) say('relabel', change);
   },
-  correct: ({ item, voice }) => speakers?.correct(item, voice),
-  merge: ({ from, into }) => speakers?.merge(from, into),
+  correct({ item, voice, profile }) { if (profile) speakers?.know(voice, profile); speakers?.correct(item, voice); },
+  join: ({ from, into, profiles }) => speakers?.join(from, into, profiles),
+  part: ({ from, into, before }) => speakers?.part(from, into, before),
   forget: ({ id }) => speakers?.forget(id),
 };
 self.onmessage = async ({ data }) => { try { await actions[data.type](data); } catch (e) { fail(e); } };

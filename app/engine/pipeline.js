@@ -139,7 +139,7 @@ export class Pipeline {
       const text = tidy(await this.recognizer.run(level(audio.slice(p.from, p.to))));
       if (!text) continue;
       const id = this.nextItem++;
-      const speaker = p.print ? this.speakers.assign(id, p.print, p.seconds, p.exclude) : this.speakers.last ?? this.speakers.voices.keys().next().value ?? this.speakers.nextId;
+      const speaker = p.print ? this.speakers.assign(id, p.print, p.seconds, p.exclude) : this.speakers.guess();
       p.resolve?.(speaker);
       lines.push({ id, speaker, text, start: (begin + p.from - lead) / RATE, end: (begin + p.to - lead) / RATE });
     }

@@ -1,7 +1,7 @@
 import { store } from './store.js';
 import { Mic } from './mic.js';
 import { sentences, continues } from './engine/text.js';
-import { Speakers } from './engine/speakers.js';
+import { Speakers, OWN, PERSON, isPerson } from './engine/speakers.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -56,25 +56,19 @@ const handlers = {
   },
   lines({ lines: fresh, voices, behind: b }) {
     if (!session) return;
-    fresh = fresh.filter((l) => !deleted.has(l.speaker)); // written just before its voice was deleted
-    behind = b; known = null;
+    fresh = fresh.map((l) => ({ ...l, speaker: now(l.speaker) })).filter((l) => l.speaker); // written just before a voice was joined or deleted
+    behind = b;
     $('preview').hidden = true;
-    for (const l of fresh) { l.session = session.id; lines.push(l); append(l); }
-    session.voices = without(voices); session.updated = Date.now(); session.seconds = elapsed();
+    keepVoices(voices); session.updated = Date.now(); session.seconds = elapsed();
+    for (const l of fresh) { l.session = session.id; if (people.has(l.speaker)) session.names[l.speaker] = people.get(l.speaker).name; }
+    const before = lines.length; lines.push(...fresh); known = null;
+    if (fresh.length && recycle()) draw(); else for (let i = before; i < lines.length; i++) append(lines[i]);
     if (sticky && listening && onScreen > LIVE * 1.6) { limit = LIVE; draw(); }
-    if (fresh.length) { session.first ||= fresh[0].text.slice(0, 90); saveLines(fresh); people(); }
+    if (fresh.length) { session.first ||= fresh[0].text.slice(0, 90); saveLines(fresh); showPeople(); }
     saveSession(); follow();
   },
   preview({ text }) { if (listening && text) { $('preview').textContent = `${text} …`; $('preview').hidden = false; follow(); } },
-  relabel({ merged, moved }) {
-    const changed = [];
-    for (const [from, into] of merged) {
-      for (const l of lines) if (l.speaker === from) { l.speaker = into; changed.push(l); }
-      if (session.names[from]) { session.names[into] ||= session.names[from]; delete session.names[from]; }
-    }
-    for (const [id, voice] of moved) { const l = lines.find((x) => x.id === id); if (l) { l.speaker = voice; changed.push(l); } }
-    if (changed.length) { saveLines(changed); saveSession(); draw(); }
-  },
+  relabel({ merged, moved }) { if (engineFor === session?.id) relabel(merged, moved); },
   behind({ seconds }) { behind = seconds; if (finishing) status(); },
   error({ message }) {
     if (!engineReady) {
@@ -164,13 +158,26 @@ const mic = new Mic({
 const awakeWarning = () => (mic.awake === false ? 'The app can’t keep the screen on here. Turn off auto-lock in your phone’s display settings while you record.' : '');
 const elapsed = () => savedSeconds + (listening ? (Date.now() - resumedAt) / 1000 : 0);
 
+/** What the engine should know: the voices of this transcript, and everyone who has a name. */
+function voicesToKnow() {
+  for (const p of people.values()) if (!atStart.has(p.id) && !onlyHere(p)) atStart.set(p.id, { ...p });
+  // Voices named before Voicelog remembered people belong to those people now.
+  for (const [id, name] of Object.entries(session.names)) if (!people.has(+id) && !isPerson(+id) && personNamed(name)) {
+    const into = personNamed(name).id;
+    if (session.voices) session.voices.voices = session.voices.voices.filter(([v]) => v !== +id);
+    gone.set(+id, into); relabel([[+id, into]]);
+  }
+  const here = new Set(voiceList()), { nextId, voices } = session.voices ?? { nextId: 1, voices: [] };
+  engineFor = session.id;
+  return { nextId, voices: [...voices.filter(([id]) => !isPerson(id)), ...[...people.keys()].filter(profile).map((id) => [id, { ...profile(id), heard: here.has(id) }])] };
+}
 async function start() {
   $('record').disabled = true;
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error(), { name: 'Insecure' });
     const fresh = !session;
     session ??= { id: Date.now(), names: {}, seconds: 0, updated: Date.now(), first: '' };
-    send('begin', { voices: session.voices, nextItem: 1 + lines.reduce((n, l) => (l.gap ? n : Math.max(n, l.id)), 0) });
+    send('begin', { voices: voicesToKnow(), nextItem: 1 + lines.reduce((n, l) => (l.gap ? n : Math.max(n, l.id)), 0) });
     lostAt = 0; savedSeconds = session.seconds;
     try { await mic.start(); } catch (e) { if (fresh) session = null; throw e; }
     listening = true; resumedAt = Date.now(); limit = LIVE;
@@ -193,7 +200,7 @@ async function stop() {
   status();
   const { voices } = await done;
   finishing = null; behind = 0;
-  session.voices = without(voices); session.updated = Date.now();
+  keepVoices(voices); session.updated = Date.now();
   $('preview').hidden = true; $('dark').hidden = true; notice('');
   if (lines.length) await saveSession(); else { const id = session.id; session = null; await save(() => store.removeSession(id)); }
   $('record').style.removeProperty('--level');
@@ -224,15 +231,181 @@ function mark(text) {
   lines.push(l); append(l); saveLines([l]);
 }
 
+// ---------- who is who ----------
+// Unnamed voices belong to one transcript and have a small number. Naming one moves it to a person, whose id is the same in
+// every transcript and whose voiceprint is kept, so the engine recognises them next time.
+const UNNAMED = 5;           // how many unnamed voices to keep before the one silent longest makes room
+const PLACEHOLDER = /^(\?+|n\/?a|(voice|speaker|person|guest)\s*\d*|unknown.*|unnamed.*|someone.*|no ?body|not sure.*|unsure|other|others|tv|television|radio)$/i; // labels, not people
+let people = new Map();      // id -> { id, name, sum, seconds, from, last }; from and last are transcript ids
+let atStart = new Map();     // the same as they were before this transcript, to undo a wrong match exactly
+let gone = new Map();        // voices replaced by another (or by null: deleted), for messages already on their way
+let engineFor = 0;           // the transcript the engine is working on
+const now = (id) => { while (gone.has(id)) id = gone.get(id); return id; };
+const isNamed = (id) => people.has(id) || !!session?.names[id];
+const isRetired = (id) => !!session?.retired?.includes(id) && !isNamed(id);
+const nameOf = (id) => people.get(id)?.name || session?.names[id] || (isRetired(id) ? 'Unnamed voice' : `Voice ${numberOf(id)}`);
+const personNamed = (name) => [...people.values()].find((p) => p.name.toLowerCase() === name.toLowerCase());
+const savePerson = (p) => { const copy = { ...p }; return save(() => store.savePerson(copy)); };
+const profile = (id) => { const p = people.get(id); return p?.sum && { sum: p.sum, seconds: p.seconds }; };
+/** Named in this transcript and never heard in another. */
+const onlyHere = (p) => p.from === session.id && p.last === session.id;
+
+/** The lowest number no other unnamed voice is using. Naming a voice frees its number. */
+function numberOf(id) {
+  const n = session.numbers ??= {};
+  if (!n[id]) {
+    const used = new Set(voiceList().filter((v) => v !== id && !isNamed(v) && !isRetired(v)).map((v) => n[v]));
+    let k = 1; while (used.has(k)) k++;
+    n[id] = k;
+  }
+  return n[id];
+}
+/** Colours go by order of appearance. The last one, grey, is for voices that are not in the conversation (any more). */
+function colour(id) {
+  if (!session || isRetired(id) || !voiceList().includes(id)) return 7;
+  const c = session.colours ??= {};
+  if (c[id] === undefined) {
+    const used = new Set(voiceList().filter((v) => v !== id && !isRetired(v)).map((v) => c[v]));
+    let k = 0; while (used.has(k) && k < 6) k++;
+    c[id] = used.has(k) ? voiceList().indexOf(id) % 7 : k;
+  }
+  return c[id];
+}
+/** An id for a voice the user points out before the engine does. */
+const newVoice = () => Math.max(OWN, ...[...voiceList(), ...gone.keys(), ...gone.values()].filter((v) => v > OWN && !isPerson(v))) + 1;
+
+/** Stores what the engine has learned, for this transcript and for the people in it. */
+function keepVoices(saved) {
+  if (!saved) return;
+  session.voices = { ...saved, voices: saved.voices.filter(([id]) => !gone.has(id) && !isRetired(id)) };
+  for (const [id, v] of session.voices.voices) {
+    const p = people.get(id);
+    if (p && p.seconds !== v.seconds) { Object.assign(p, { sum: v.sum, seconds: v.seconds, last: session.id }); savePerson(p); }
+  }
+}
+/** Tells the running engine, and also the saved voices, which are what Resume starts from. */
+function teach(type, data, change) {
+  if (engineFor === session.id) send(type, data);
+  const s = new Speakers(), saved = session.voices ?? { nextId: 1, voices: [] };
+  s.load({ ...saved, voices: saved.voices.map(([id, v]) => [id, profile(id) ?? v]) });
+  change(s); keepVoices(s.save());
+}
+
+function relabel(merged, moved = []) {
+  const changed = [];
+  for (const [from, into] of merged) {
+    for (const l of lines) if (!l.gap && l.speaker === from) { l.speaker = into; changed.push(l); }
+    const { names, numbers = {}, colours = {} } = session;
+    if (people.has(into)) names[into] = people.get(into).name; else if (names[from]) names[into] ||= names[from];
+    if (colours[from] !== undefined) colours[into] ??= colours[from];
+    delete names[from]; delete numbers[from]; delete colours[from];
+    if (names[into]) delete numbers[into];
+  }
+  for (const [id, voice] of moved) {
+    const l = lines.find((x) => x.id === id); if (!l) continue;
+    l.speaker = voice; changed.push(l);
+    if (people.has(voice)) session.names[voice] = people.get(voice).name;
+  }
+  if (changed.length) { saveLines(changed); saveSession(); draw(); }
+}
+
+/** Two voices are one person. */
+function join(from, into) {
+  const profiles = [...(session.parked ?? []).filter(([id]) => id === from), ...[from, into].filter(profile).map((id) => [id, profile(id)])];
+  gone.delete(into); gone.set(from, into);
+  session.retired = session.retired?.filter((id) => id !== from && id !== into); session.parked = session.parked?.filter(([id]) => id !== from);
+  teach('join', { from, into, profiles }, (s) => s.join(from, into, profiles));
+  relabel([[from, into]]); saveSession(); draw();
+}
+function addPerson(name, from = session.id) {
+  const p = { id: Math.max(Date.now(), PERSON, ...people.keys()) + 1, name, seconds: 0, from, last: from };
+  people.set(p.id, p); savePerson(p);
+  return p.id;
+}
+function forgetPerson(id) {
+  people.delete(id); atStart.delete(id);
+  if (session?.voices) session.voices = { ...session.voices, voices: session.voices.voices.filter(([v]) => v !== id) };
+  save(() => store.removePerson(id));
+}
+/** Takes back what this transcript taught us about someone. */
+function restore(id) {
+  const p = people.get(id), old = atStart.get(id);
+  if (!p) return;
+  if (old) { Object.assign(p, { sum: old.sum, seconds: old.seconds, last: old.last }); savePerson(p); } else if (onlyHere(p)) forgetPerson(id);
+}
+/** The engine took this voice for someone it is not. The words stay, under a voice of their own, which is returned. */
+function notThem(id) {
+  const into = newVoice(), old = atStart.get(id), p = people.get(id);
+  gone.set(id, into);
+  if (old || onlyHere(p)) {
+    const before = old?.sum && { sum: old.sum, seconds: old.seconds };
+    teach('part', { from: id, into, before }, (s) => s.part(id, into, before));
+  } else teach('forget', { id }, (s) => s.forget(id));
+  restore(id);
+  delete session.names[id]; relabel([[id, into]]);
+  return into;
+}
+function deleteVoice(id) {
+  const mine = lines.filter((l) => !l.gap && l.speaker === id).map((l) => l.id), from = session.id;
+  gone.set(id, null);
+  for (const k of ['names', 'numbers', 'colours']) delete session[k]?.[id];
+  lines = lines.filter((l) => l.gap || l.speaker !== id);
+  session.first = lines.find((l) => !l.gap)?.text.slice(0, 90) ?? '';
+  teach('forget', { id }, (s) => s.forget(id));
+  restore(id);
+  save(() => store.removeLines(from, mine)); saveSession(); draw();
+}
+/** Keeps the list of unnamed voices short. The words of a voice that makes room stay in the transcript. */
+function recycle() {
+  const open = voiceList().filter((v) => !isNamed(v) && !isRetired(v)), most = Math.max(UNNAMED, +$('max').value);
+  if (open.length <= most) return false;
+  const heard = new Map(); for (const l of lines) if (!l.gap) heard.set(l.speaker, l.at);
+  open.sort((a, b) => heard.get(a) - heard.get(b));
+  for (const id of open.slice(0, open.length - most)) {
+    // Its voiceprint is set aside for a while, in case someone names it after all.
+    session.parked = [...(session.parked ?? []), ...(session.voices?.voices ?? []).filter(([v]) => v === id)].slice(-20);
+    session.retired = [...(session.retired ?? []), id];
+    delete session.numbers?.[id]; delete session.colours?.[id];
+    teach('forget', { id }, (s) => s.forget(id));
+  }
+  return true;
+}
+async function rename(id, name) {
+  const p = people.get(id), same = name ? personNamed(name) : null;
+  if (p ? p.name === name : (session.names[id] ?? '') === name) return;
+  if (!name) { if (p) notThem(id); else delete session.names[id]; }
+  else if (PLACEHOLDER.test(name)) { const v = p ? notThem(id) : id; session.names[v] = name; delete session.numbers?.[v]; }
+  else if (!p) return join(id, same?.id ?? addPerson(name));
+  else if (same && same !== p) return join(notThem(id), same.id);
+  else if (same || onlyHere(p) || await isNewName(p.name, name)) { p.name = session.names[id] = name; savePerson(p); }
+  else if (isNewName.answer === 'other') return join(notThem(id), addPerson(name));
+  else return;
+  saveSession(); draw();
+}
+/** Changing the name of someone we already knew can mean two things, so ask. */
+const isNewName = (old, name) => new Promise((ok) => {
+  const d = $('rename');
+  $('rename-title').textContent = `Is “${name}” a new name for ${old}?`; $('rename-same').textContent = `Yes, call ${old} “${name}”`;
+  d.onclose = () => { isNewName.answer = d.returnValue; ok(d.returnValue === 'rename'); };
+  d.returnValue = 'cancel'; d.showModal();
+});
+/** Reads the people we know. The first time, that is everyone already named in saved transcripts. */
+async function loadPeople() {
+  people = new Map((await store.people()).map((p) => [p.id, p]));
+  if (localStorage.people) return;
+  for (const s of await store.sessions()) for (const [id, v] of s.voices?.voices ?? []) {
+    const name = s.names[id];
+    if (!name || PLACEHOLDER.test(name) || personNamed(name)) continue;
+    const p = people.get(addPerson(name, 0)); Object.assign(p, { sum: v.sum, seconds: v.seconds, last: s.id }); savePerson(p);
+  }
+  await saving; localStorage.people = 1;
+}
+
 // ---------- transcript ----------
-const nameOf = (id) => session?.names[id] || `Voice ${numberOf(id)}`;
-// Numbers of deleted voices are not handed to anyone else, so "Voice 3" stays Voice 3 when Voice 2 is deleted.
-const numberOf = (id) => { let n = voiceList().indexOf(id) + 1; if (!n) return id; for (const gone of session?.skipped ?? []) if (n >= gone) n++; return n; };
 let known = null;            // cached, because long transcripts have thousands of lines
 const voiceList = () => { if (!known) { const s = new Set(); for (const l of lines) if (!l.gap) s.add(l.speaker); known = [...s]; } return known; };
 const LIVE = 250;            // while listening, only the latest lines stay on screen; all of them stay saved
 let limit = Infinity, onScreen = 0;
-const colour = (id) => (id - 1) % 8;
 let lastTurn = null;
 
 function append(l) {
@@ -263,15 +436,15 @@ function draw() {
   for (const l of hidden ? lines.slice(hidden) : lines) append(l);
   $('empty').hidden = !!lines.length || listening || !$('welcome').hidden;
   $('title').textContent = session ? new Date(session.id).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) : 'Voicelog';
-  people(); if (engineReady) status(); follow();
+  showPeople(); if (engineReady) status(); follow();
 }
-function people() {
-  const ids = voiceList(), key = ids.map((id) => `${id}:${session?.names[id] ?? ''}`).join('|');
+function showPeople() {
+  const ids = voiceList().filter((id) => !isRetired(id)), key = ids.map((id) => `${id}:${nameOf(id)}:${isNamed(id)}`).join('|');
   $('open-share').hidden = !lines.length;
   if (key === $('people').dataset.key) return;
   $('people').dataset.key = key;
   $('people').hidden = !ids.length;
-  $('people').replaceChildren(...ids.map((id) => chip(id, () => editPerson(id), session.names[id] || `Name ${nameOf(id).toLowerCase()}`)));
+  $('people').replaceChildren(...ids.map((id) => chip(id, () => editPerson(id), isNamed(id) ? nameOf(id) : `Name ${nameOf(id).toLowerCase()}`)));
 }
 function chip(id, onclick, label = nameOf(id)) { const b = el('button', { type: 'button', textContent: label, onclick }); b.dataset.c = colour(id); return b; }
 
@@ -282,52 +455,33 @@ function follow(force) { if (force) sticky = true; if (sticky && !touching) box.
 $('to-live').onclick = () => follow(true);
 
 // ---------- fixing names and lines ----------
-let deleted = new Set();     // voices deleted since this transcript was opened
-const without = (saved) => saved && { ...saved, voices: saved.voices.filter(([id]) => !deleted.has(id)) };
-/** Tells the running engine, and also the saved voices, which are what Resume starts from. */
-function teach(type, data, change) {
-  send(type, data);
-  if (!session.voices) return;
-  const s = new Speakers(); s.load(session.voices); change(s); session.voices = s.save();
-}
-function deletePerson(id) {
-  const gone = lines.filter((l) => !l.gap && l.speaker === id).map((l) => l.id);
-  session.skipped = [...(session.skipped ?? []), numberOf(id)].sort((a, b) => a - b);
-  deleted.add(id); delete session.names[id];
-  lines = lines.filter((l) => l.gap || l.speaker !== id);
-  session.first = lines.find((l) => !l.gap)?.text.slice(0, 90) ?? '';
-  teach('forget', { id }, (s) => s.forget(id));
-  const from = session.id;
-  save(() => store.removeLines(from, gone)); saveSession(); draw();
-}
+/** Everyone a voice or line could belong to: the voices here, then people from other transcripts. */
+const candidates = () => { const here = voiceList().filter((v) => !isRetired(v)); return [...here, ...[...people.values()].filter((p) => !here.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name)).map((p) => p.id)]; };
 function editPerson(id) {
-  const d = $('person'), others = voiceList().filter((v) => v !== id);
-  $('person-name').value = session.names[id] || ''; $('person-name').placeholder = nameOf(id);
+  const d = $('person'), others = candidates().filter((v) => v !== id), was = isNamed(id) ? nameOf(id) : '', familiar = atStart.has(id) && people.has(id);
+  $('person-name').value = was; $('person-name').placeholder = nameOf(id);
   const said = lines.filter((l) => l.speaker === id).sort((a, b) => b.text.length - a.text.length)[0]?.text ?? '';
-  $('person-said').textContent = `They said: “${said.length > 110 ? `${said.slice(0, 110)}…` : said}”`;
+  $('person-said').textContent = `${familiar ? 'Recognised from an earlier transcript. ' : ''}They said: “${said.length > 110 ? `${said.slice(0, 110)}…` : said}”`;
+  $('person-not').hidden = !familiar; $('person-not').textContent = `This isn’t ${was}`;
+  $('person-not').onclick = () => { d.close('cancel'); notThem(id); saveSession(); };
+  $('person-hint').hidden = people.has(id);
   $('person-merge').hidden = !others.length;
   $('person-merge').lastElementChild.replaceChildren(...others.map((o) => chip(o, () => {
     d.close('cancel');
-    teach('merge', { from: id, into: o }, (s) => s.merge(id, o));
-    handlers.relabel({ merged: [[id, o]], moved: [] });
+    if (people.has(id) && people.has(o)) join(notThem(id), o); else if (people.has(id)) join(o, id); else join(id, o);
   })));
   const count = lines.reduce((n, l) => (l.speaker === id ? n + Math.max(1, sentences(l.text).length) : n), 0), many = count === 1 ? '1 line' : `${count} lines`, del = $('person-delete');
   del.textContent = `Delete this voice and its ${many}`; delete del.dataset.armed;
   del.onclick = () => {
     if (!del.dataset.armed) { del.dataset.armed = 1; del.textContent = `Tap again to delete ${many} for good`; return; }
-    d.close('cancel'); deletePerson(id);
+    d.close('cancel'); deleteVoice(id);
   };
   $('person-cancel').onclick = () => d.close('cancel');
-  d.onclose = () => {
-    if (d.returnValue !== 'save') return;
-    const name = $('person-name').value.trim();
-    if (name) session.names[id] = name; else delete session.names[id];
-    saveSession(); draw();
-  };
+  d.onclose = () => { if (d.returnValue === 'save') rename(id, $('person-name').value.trim()); };
   d.returnValue = 'cancel'; d.showModal();
 }
 function editLine(l) {
-  const d = $('line'), ids = voiceList(), fresh = Math.max(...ids, ...deleted) + 1;
+  const d = $('line'), ids = [...new Set([l.speaker, ...candidates()])], fresh = newVoice();
   let who = l.speaker;
   $('line-text').value = l.text;
   const buttons = [...ids, fresh].map((id) => { const b = chip(id, () => { who = id; paint(); }, id === fresh ? 'Someone new' : undefined); b.value = id; return b; });
@@ -337,7 +491,12 @@ function editLine(l) {
     if (d.returnValue === 'delete') { lines = lines.filter((x) => x !== l); save(() => store.removeLine(l.session, l.id)); draw(); return; }
     if (d.returnValue !== 'save') return;
     l.text = $('line-text').value.trim() || l.text;
-    if (who !== l.speaker) { l.speaker = who; send('correct', { item: l.id, voice: who }); }
+    if (who !== l.speaker) {
+      l.speaker = who; gone.delete(who);
+      if (people.has(who)) session.names[who] = people.get(who).name;
+      if (engineFor === session.id) send('correct', { item: l.id, voice: who, profile: profile(who) });
+      saveSession();
+    }
     saveLines([l]); draw();
   };
   d.returnValue = 'cancel'; d.showModal();
@@ -347,9 +506,17 @@ function editLine(l) {
 async function openSession(s) {
   if (listening) await stop();
   if (finishing) { notice('Finishing the last words first…'); await finishing; }
-  limit = Infinity; deleted = new Set();
+  limit = Infinity; gone = new Map(); atStart = new Map();
   session = s; lines = s ? (await store.lines(s.id)).sort((a, b) => a.at - b.at) : [];
   notice(''); draw(); box.scrollTop = 0; sticky = true;
+}
+function confirmed(label, work) {
+  let armed = false;
+  const b = el('button', { type: 'button', className: 'plain', textContent: label, onclick() {
+    if (armed) return work();
+    armed = true; b.textContent = 'Tap to confirm'; setTimeout(() => { armed = false; b.textContent = label; }, 3000);
+  } });
+  return b;
 }
 async function drawHistory() {
   await saving;
@@ -358,14 +525,16 @@ async function drawHistory() {
     const when = new Date(s.id);
     const pick = el('button', { type: 'button', className: 'pick', onclick: () => { $('history').close(); if (s.id !== session?.id) openSession(s); } },
       `${when.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${clock(s.id)} (${span(s.seconds)})`, el('small', { textContent: s.first || 'Nothing said yet' }));
-    let armed = false;
-    const del = el('button', { type: 'button', className: 'plain', textContent: 'Delete', async onclick() {
-      if (!armed) { armed = true; del.textContent = 'Tap to confirm'; setTimeout(() => { armed = false; del.textContent = 'Delete'; }, 3000); return; }
+    const del = confirmed('Delete', async () => {
       if (s.id === session?.id) await openSession(null);
       await store.removeSession(s.id); drawHistory();
-    } });
+    });
     return el('li', {}, pick, del);
   }));
+  $('known').hidden = !people.size;
+  $('known').lastElementChild.replaceChildren(...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)).map((p) => el('li', {}, el('span', { textContent: p.name }), confirmed('Forget', () => {
+    forgetPerson(p.id); if (engineFor && engineFor === session?.id) teach('forget', { id: p.id }, (s) => s.forget(p.id)); drawHistory();
+  }))));
   if (!list.length) $('sessions').append(el('li', { textContent: 'Nothing saved yet.' }));
 }
 $('open-history').onclick = async () => { await drawHistory(); $('history').showModal(); };
@@ -418,6 +587,7 @@ async function boot() {
     } catch (e) { console.warn('offline support unavailable', e); }
   }
   if (engine === 'best' && +(localStorage.loading ?? 0) >= 2) { engine = localStorage.engine = 'light'; localStorage.fellBack = '1'; localStorage.removeItem('loading'); }
+  try { await loadPeople(); } catch (e) { console.error(e); }
   $('engine').value = engine;
   send('check', { engine });
   if (location.hash === '#install' && !installed && !framed) installHelp();
