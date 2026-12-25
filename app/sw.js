@@ -1,5 +1,5 @@
 // Makes the app work offline, and adds the two headers that let the speech engine use several CPU cores.
-const VERSION = 'voicelog-app-10';
+const VERSION = 'voicelog-app-11'; // the number must match APP in app.js; bump both on every change
 const SHELL = ['./', 'styles.css', 'app.js', 'mic.js', 'store.js', 'worker.js', 'mic-worklet.js', 'manifest.webmanifest', 'licenses.txt',
   'engine/fbank.js', 'engine/models.js', 'engine/parakeet.js', 'engine/pipeline.js', 'engine/resample.js', 'engine/speakers.js', 'engine/text.js',
   'vendor/ort.wasm.min.mjs', 'vendor/ort-wasm-simd-threaded.mjs', 'vendor/ort-wasm-simd-threaded.wasm',
@@ -11,6 +11,9 @@ self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith('voicelog-app-') && k !== VERSION) await caches.delete(k);
   await self.clients.claim();
 })()));
+
+// A new version waits until every window is closed, unless the person taps Update.
+self.addEventListener('message', (e) => { if (e.data === 'update') self.skipWaiting(); });
 
 const isolate = (r) => {
   if (!r || r.type === 'opaque' || r.status === 0) return r;

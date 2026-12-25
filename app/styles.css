@@ -17,7 +17,7 @@ header h1{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellips
 header button:first-child{justify-self:start}header button:last-child{justify-self:end;grid-column:3}
 #people{display:flex;gap:8px;overflow-x:auto;padding:8px 16px;background:var(--navy);flex:none}
 #people button{flex:none;background:var(--tint);color:var(--deep);font-weight:700;padding:4px 14px;border-radius:22px}
-#install-strip{flex:none;border-radius:0;background:#2f6bff;color:#fff;font-weight:700}
+#install-strip,#update-strip{flex:none;border-radius:0;background:#2f6bff;color:#fff;font-weight:700}
 #notice{background:#ffd84d;color:#17233d;padding:10px 16px;font-size:15px}
 main{flex:1;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 
@@ -76,6 +76,9 @@ select{background:var(--bg)}
 #dark{position:fixed;inset:0;background:#000;color:#5f6675;display:grid;place-items:center;text-align:center;z-index:9;font-size:15px}
 #dark b{font-size:30px;font-variant-numeric:tabular-nums}
 @media(prefers-reduced-motion:reduce){#record i{transition:none}}
+#update-strip:not([hidden]) ~ #install-strip{display:none}
+#about button{flex:none;white-space:nowrap}
+#about{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:8px}
 #credits summary{cursor:pointer;padding:8px 0}
 #credits ul{margin:4px 0 8px;padding-left:18px;display:grid;gap:6px}
 #credits a{color:inherit}

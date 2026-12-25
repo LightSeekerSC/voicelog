@@ -35,7 +35,7 @@ The app has its own Install button. To send people straight to it, add `#install
 
 ## How it works
 
-`mic-worklet.js` (audio thread) sends sound to `worker.js`, which runs `engine/pipeline.js`: find speech, split it where the voice changes, match each part to a known voice, write the words. `engine/speakers.js` holds the voice-matching settings. Run the tests with `npm test`. After editing any app file, bump `VERSION` in `sw.js` so installed copies update.
+`mic-worklet.js` (audio thread) sends sound to `worker.js`, which runs `engine/pipeline.js`: find speech, split it where the voice changes, match each part to a known voice, write the words. `engine/speakers.js` holds the voice-matching settings. Run the tests with `npm test`. After editing any app file, raise the version number in both `sw.js` (`VERSION`) and `app.js` (`APP`), so installed copies update. A test checks that they match.
 
 ## Credits and licenses
 

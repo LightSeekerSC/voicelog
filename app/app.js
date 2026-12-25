@@ -3,6 +3,7 @@ import { Mic } from './mic.js';
 import { sentences, continues } from './engine/text.js';
 import { Speakers, OWN, PERSON, isPerson } from './engine/speakers.js';
 
+const APP = 11;              // version shown to people; must match VERSION in sw.js
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -216,7 +217,7 @@ function status(text) {
   if (engineReady) $('state').textContent = now;
   $('dark-state').textContent = now;
   $('dim').hidden = !listening; $('fresh').hidden = listening || !!finishing || !session; $('open-share').hidden = !lines.length;
-  offerInstall();
+  offerInstall(); offerUpdate();
 }
 setInterval(() => { if (listening) status(); }, 1000);
 setInterval(() => { if (listening) { session.seconds = elapsed(); saveSession(); } }, 15000);
@@ -537,7 +538,7 @@ async function drawHistory() {
   }))));
   if (!list.length) $('sessions').append(el('li', { textContent: 'Nothing saved yet.' }));
 }
-$('open-history').onclick = async () => { await drawHistory(); $('history').showModal(); };
+$('open-history').onclick = async () => { offerUpdate(); await drawHistory(); $('history').showModal(); };
 $('close-history').onclick = () => $('history').close();
 $('max').value = localStorage.max ?? '0';
 $('max').onchange = () => { localStorage.max = $('max').value; send('max', { value: +$('max').value }); };
@@ -576,17 +577,64 @@ $('share-send').onclick = async () => {
   const a = el('a', { href: URL.createObjectURL(file), download: file.name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 };
 
+// ---------- updates ----------
+// The service worker downloads a new version in the background. It is used once the app is closed, or right away from here.
+let registration, updating = false, checkedAt = 0;
+function offerUpdate(text) {
+  const ready = !!registration?.waiting && !!navigator.serviceWorker.controller;
+  $('update-strip').hidden = !ready || listening || !!finishing;
+  $('version').textContent = text ?? `Version ${APP}${ready ? '. An update is ready' : ''}`;
+  $('update').textContent = ready ? 'Install update' : 'Check for updates';
+  $('update').hidden = !registration;
+}
+function watchForUpdates(r) {
+  registration = r; checkedAt = Date.now();
+  const follow = (sw) => sw?.addEventListener('statechange', () => offerUpdate());
+  follow(r.installing); r.addEventListener('updatefound', () => follow(r.installing));
+  // An installed app can stay open for days, so look again when it comes back to the screen.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - checkedAt > 36e5) { checkedAt = Date.now(); r.update().catch(() => {}); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (updating) location.reload(); });
+  offerUpdate();
+}
+async function installUpdate() {
+  if (updating) return;
+  updating = true; $('update-strip').textContent = 'Updating…'; $('history').close();
+  if (listening) await stop();
+  if (finishing) await finishing;
+  await saving;
+  registration.waiting?.postMessage('update');
+  setTimeout(() => location.reload(), 8000); // in case the switch is never announced
+}
+$('update-strip').onclick = installUpdate;
+$('update').onclick = async () => {
+  if (registration.waiting) return installUpdate();
+  offerUpdate('Checking…'); $('update').disabled = true;
+  try {
+    checkedAt = Date.now(); await registration.update();
+    const next = registration.installing;
+    if (next) {
+      offerUpdate('Downloading the update…');
+      await new Promise((ok) => { const see = () => { if (next.state !== 'installing') ok(); }; next.addEventListener('statechange', see); see(); });
+      offerUpdate(next.state === 'redundant' ? 'The download failed. Try again.' : undefined);
+    } else offerUpdate(registration.waiting ? undefined : `Version ${APP} is the latest`);
+  } catch { offerUpdate('Couldn’t check. Are you online?'); }
+  $('update').disabled = false;
+};
+
 // ---------- start-up ----------
 async function boot() {
   if ('serviceWorker' in navigator && !framed) {
     try {
-      await navigator.serviceWorker.register('sw.js');
+      const r = await navigator.serviceWorker.register('sw.js');
       await navigator.serviceWorker.ready;
       // The first visit loads without multi-core support; one reload through the service worker turns it on.
       if (!crossOriginIsolated && !sessionStorage.reloaded) { sessionStorage.reloaded = 1; location.reload(); return; }
+      watchForUpdates(r);
     } catch (e) { console.warn('offline support unavailable', e); }
   }
   if (engine === 'best' && +(localStorage.loading ?? 0) >= 2) { engine = localStorage.engine = 'light'; localStorage.fellBack = '1'; localStorage.removeItem('loading'); }
+  if (localStorage.version && +localStorage.version !== APP) { const text = `Updated to version ${APP}.`; notice(text); setTimeout(() => { if ($('notice').textContent === text) notice(''); }, 8000); }
+  localStorage.version = APP;
   try { await loadPeople(); } catch (e) { console.error(e); }
   $('engine').value = engine;
   send('check', { engine });
