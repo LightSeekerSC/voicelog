@@ -20,6 +20,7 @@ The app has its own Install button. To send people straight to it, add `#install
 
 - **iPhone (iOS 16.4 or newer):** open the link in Safari, tap Share, then Add to Home Screen. Open it from there before downloading the speech engine.
 - **Android:** open the link in Chrome and tap Install app.
+- **Older devices:** anything below iOS or iPadOS 16.4 cannot run the speech engine; the app says so instead of starting.
 
 ## What to expect
 

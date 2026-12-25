@@ -27,6 +27,12 @@
 <p id="notice" role="status" hidden></p>
 
 <main id="scroll">
+  <section id="unsupported" hidden>
+    <div class="talk" aria-hidden="true"><p>Who’s bringing the projector?</p><p>I am. Ana has the cables.</p><p>They’re already in the car.</p></div>
+    <h2>This device’s software is too old for Voicelog</h2>
+    <p id="unsupported-text"></p>
+    <p>If no newer version is offered, open Voicelog on a newer phone, tablet or computer.</p>
+  </section>
   <section id="welcome" hidden>
     <div class="talk" aria-hidden="true"><p>Who’s bringing the projector?</p><p>I am. Ana has the cables.</p><p>They’re already in the car.</p></div>
     <h2>Write down every conversation, and who said what</h2>
@@ -104,6 +110,30 @@
   <button id="share-copy" class="wide">Copy text</button>
   <button id="share-close" class="plain">Cancel</button>
 </div></dialog>
-<script type="module" src="app.js"></script>
+<script>
+// Old-style code on purpose: it has to run on the browsers it turns away.
+(function () {
+  var byId = function (id) { return document.getElementById(id); }, ok = false;
+  try {
+    // The last test is a tiny program using the fast maths (SIMD) that the speech engine is built on.
+    ok = 'noModule' in document.createElement('script') && !!window.HTMLDialogElement && !!window.DecompressionStream &&
+      WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+  } catch (e) {}
+  if (ok) {
+    var app = document.createElement('script');
+    app.type = 'module'; app.src = 'app.js';
+    document.body.appendChild(app);
+    return;
+  }
+  var ua = navigator.userAgent, touchMac = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  var apple = /iPad/.test(ua) || touchMac ? 'iPadOS' : /iPhone|iPod/.test(ua) ? 'iOS' : '';
+  var found = / OS (\d+)[_.](\d+)/.exec(ua) || /Version\/(\d+)\.(\d+)/.exec(ua);
+  byId('unsupported-text').textContent = apple
+    ? 'The speech engine needs ' + apple + ' 16.4 or newer' + (found ? ', and this one has ' + (touchMac ? 'about ' : '') + found[1] + '.' + found[2] : '') + '. To update, open Settings, then General, then Software Update.'
+    : 'The speech engine needs a current version of Chrome, Edge, Firefox or Safari. Update your browser, then open this page again.';
+  byId('unsupported').hidden = false;
+  byId('open-history').style.visibility = 'hidden'; // keeps the title centred
+})();
+</script>
 </body>
 </html>

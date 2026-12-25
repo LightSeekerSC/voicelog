@@ -60,7 +60,7 @@ const handlers = {
     behind = b; known = null;
     $('preview').hidden = true;
     for (const l of fresh) { l.session = session.id; lines.push(l); append(l); }
-    session.voices = voices; session.updated = Date.now(); session.seconds = elapsed();
+    session.voices = without(voices); session.updated = Date.now(); session.seconds = elapsed();
     if (sticky && listening && onScreen > LIVE * 1.6) { limit = LIVE; draw(); }
     if (fresh.length) { session.first ||= fresh[0].text.slice(0, 90); saveLines(fresh); people(); }
     saveSession(); follow();
@@ -193,7 +193,7 @@ async function stop() {
   status();
   const { voices } = await done;
   finishing = null; behind = 0;
-  session.voices = voices; session.updated = Date.now();
+  session.voices = without(voices); session.updated = Date.now();
   $('preview').hidden = true; $('dark').hidden = true; notice('');
   if (lines.length) await saveSession(); else { const id = session.id; session = null; await save(() => store.removeSession(id)); }
   $('record').style.removeProperty('--level');
@@ -283,6 +283,7 @@ $('to-live').onclick = () => follow(true);
 
 // ---------- fixing names and lines ----------
 let deleted = new Set();     // voices deleted since this transcript was opened
+const without = (saved) => saved && { ...saved, voices: saved.voices.filter(([id]) => !deleted.has(id)) };
 /** Tells the running engine, and also the saved voices, which are what Resume starts from. */
 function teach(type, data, change) {
   send(type, data);
